@@ -38,6 +38,23 @@ const fs = require('node:fs');
         assert.ok(card.left >= -1 && card.right <= layout.viewport + 1, JSON.stringify(card));
         assert.ok(card.width >= 140 && card.play >= 90, JSON.stringify(card));
       }
+      if (width === 390) {
+        // Exercise the real speech module with a trusted tap. WebKit CI cannot
+        // establish audible output; observe the unlock attempt instead.
+        await page.evaluate(async () => {
+          await import('/lib/speech.js?v=offline4');
+          window.unlockAttempts = [];
+          const synth = window.speechSynthesis;
+          if (!synth) throw new Error('Speech synthesis unavailable');
+          synth.speak = utterance => {
+            window.unlockAttempts.push({ text: utterance.text, volume: utterance.volume });
+            if (utterance.volume === 0) utterance.onstart?.();
+          };
+        });
+        await page.locator('.greet h1').tap();
+        const attempts = await page.evaluate(() => window.unlockAttempts);
+        assert.ok(attempts.some(a => a.text === 'Ready' && a.volume === 0), JSON.stringify(attempts));
+      }
       await page.close();
     }
   } finally { await browser.close(); }
