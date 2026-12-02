@@ -1278,3 +1278,33 @@ body:has(.playtop) .shop2{overflow:visible;min-height:0}
 .chase-builder .pick .what small{display:block;color:var(--muted)}
 .chase-builder .chase-actions{margin-top:8px}
 @media(max-width:700px){.chase-menu.building{place-items:end center}.chase-builder h2{display:none}.chase-builder .pick .what small{display:none}}
+
+/* Phone shelf: explicit available widths avoid intrinsic flex/grid sizing
+   and keep the sticky navigation inside the viewport on mobile Safari. */
+@media (max-width: 700px) {
+  main:has(.home2) { width: auto; min-width: 0; max-width: none; margin-inline: 16px; }
+  .home2 { width: 100%; min-width: 0; gap: 24px; }
+  .home2 > *, .home2 .shelf2, .home2 .discovery { min-width: 0; width: 100%; }
+  .home2 .subnav { width: 100%; min-width: 0; clip-path: none; box-shadow: none; border-radius: 16px; }
+  .home2 .subnav-row { width: 100%; min-width: 0; padding: 8px; flex-wrap: wrap; overflow: visible; }
+  .home2 .subnav-tab { max-width: 100%; white-space: normal; padding-inline: 14px; }
+  .home2 .greet { gap: 12px; }
+  .home2 .greet-who { width: 100%; gap: 12px; }
+  .home2 .greet-who > div { min-width: 0; }
+  .home2 .greet-tools { gap: 8px; }
+  .home2 .greet-tools .btn-soft, .home2 .greet-tools .btn-sun { padding-inline: 14px; }
+  .home2 .gcards { width: 100%; min-width: 0; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  .home2 .gcard { min-width: 0; padding: 12px; border-radius: 24px; }
+  .home2 .gcard-art { min-width: 0; height: 112px; }
+  .home2 .gcard-title { overflow-wrap: anywhere; font-size: 19px; line-height: 24px; }
+  .home2 .gcard-meta { flex-wrap: wrap; }
+  .home2 .gcard-play { min-width: 0; padding-inline: 8px; }
+  .home2 .gcard-blurb { overflow-wrap: anywhere; font-size: 13px; line-height: 19px; }
+  body:not(:has(.playtop)) > header { gap: 8px; }
+  body:not(:has(.playtop)) > header .brand { min-width: 0; gap: 6px; font-size: 20px; }
+  body:not(:has(.playtop)) > header .logo { font-size: 30px; }
+  body:not(:has(.playtop)) > header .head-tools { flex: none; gap: 6px; }
+}
+@media (max-width: 360px) {
+  .home2 .gcards { grid-template-columns: minmax(0,1fr); }
+}
