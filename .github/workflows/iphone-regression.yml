@@ -1,0 +1,28 @@
+name: iPhone regression
+on:
+  pull_request:
+    paths:
+      - 'style.css'
+      - 'index.html'
+      - 'lib/speech.js'
+      - 'lib/home-ui.mjs'
+      - '.github/workflows/iphone-regression.yml'
+      - 'tests/iphone-browser.cjs'
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install --with-deps webkit
+      - run: |
+          python3 -m http.server 8000 > /tmp/sprouts-server.log 2>&1 &
+          node tests/iphone-browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-webkit-screenshots
+          path: iphone-screenshots/
