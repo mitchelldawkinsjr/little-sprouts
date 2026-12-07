@@ -11,7 +11,7 @@ const powers = Object.keys(POWERS);
 const poseFields = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'ground', 'boost', 'shield', 'jump', 'slow', 'freeze', 'free'];
 const limits = [
   [-ARENA, ARENA], [-1, 12], [-ARENA, ARENA], [-22, 22], [-32, 32], [-22, 22], [-4, 4],
-  [0, 1], [0, 20], [0, 20], [0, 20], [0, 20], [0, 20], [0, ROUND_SECONDS],
+  [0, 1], [0, 20], [0, 20], [0, 20], [0, 20], [0, 20], [0, ROUND_SECONDS + 1],
 ];
 
 export function readTagInput(value) {
