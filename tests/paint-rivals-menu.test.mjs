@@ -16,7 +16,11 @@ test('Paint Rivals offers a four-choice opening loadout with a Play button on th
   assert.match(css, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /#menu-card:has\(#loadouts\) \.actions/);
   assert.match(bundle, /function hE\(\).*?s\.id="loadouts"/);
-  assert.match(bundle, /gr\.hidden=It,pi\.disabled=!1/);
+  assert.match(bundle, /gr\.hidden=It&&Wi!=="arcade",pi\.disabled=!1/);
+  assert.match(bundle, /Nl\.parentElement\.before\(s\)/, "loadouts must be outside collapsed tips");
+  assert.match(bundle, /this\.linkRole==="host"\?this\.driveRivalGuest\(e\)/, "host uses friend input instead of bot AI");
+  assert.match(bundle, /rivals:!0,hostLoadout:this\.loadout/, "host announces the Paint Rivals duel");
+  assert.match(bundle, /this\.rivals\.time=Number\.isFinite\(e\.rv\.time\)/, "guest sees the synchronized clock");
   assert.doesNotMatch(bundle, /gr\.hidden=It\|\|pt/);
   assert.match(html, /\.\/link\.js/);
 });
