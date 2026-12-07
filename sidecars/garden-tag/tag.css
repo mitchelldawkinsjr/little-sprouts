@@ -36,3 +36,15 @@ button:disabled{cursor:default;opacity:.46}
 #count strong{display:grid;place-content:center;border-radius:50%;width:64px;height:64px;font-size:2rem;color:var(--ice);background:#fffdf5;border:2px solid var(--ice)}
 #count span{background:#fffdf5;padding:4px 11px;border-radius:12px;font-weight:800}
 @media(max-height:380px){#notice{font-size:.68rem}#menu{padding-top:max(53px,calc(env(safe-area-inset-top) + 48px))}}
+
+/* Friend room stays navigable on tablets, phones and short landscape screens. */
+#friend-room{display:grid;gap:8px;text-align:left;max-width:100%}
+#friend-room p{margin:2px 0}
+#friend-room .actions{margin:0;justify-content:flex-start}
+#friend-room button{min-height:44px}
+#friend-room label{font-weight:750}
+#friend-code{width:90px;padding:8px;border:1px solid var(--edge);border-radius:10px;font:inherit;font-weight:700;text-transform:lowercase}
+#friend-invite{color:#225d9c;font-weight:800;overflow-wrap:anywhere}
+#friend-status{color:var(--ice);font-weight:700}
+#friend-roster{font-size:.85rem}
+@media(max-width:440px){#friend-room{gap:6px}#friend-room .actions{gap:5px}#friend-room button{padding:7px 9px;font-size:.85rem}}
