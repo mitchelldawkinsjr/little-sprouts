@@ -1,7 +1,7 @@
 // Garden Tag shares the existing two-device group relay and direct same-Wi-Fi pairing.
 // The host runs the physics; the guest only sends controls and renders validated snapshots.
-import { GROUP, roomCode } from '../../lib/group-room.mjs';
-import { relayGroup, localHost, localGuest } from '../../lib/group-transport.mjs';
+import { GROUP, roomCode } from '../../lib/group-room.mjs?v=tag-friends1';
+import { relayGroup, localHost, localGuest } from '../../lib/group-transport.mjs?v=tag-friends1';
 import { ARENA, POWERS, ROUND_SECONDS } from './logic.mjs';
 
 export { roomCode };
