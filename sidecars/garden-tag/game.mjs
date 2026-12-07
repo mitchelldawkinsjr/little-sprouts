@@ -4,7 +4,7 @@ import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs
 import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
 import { MODES, POWERS, difficulty, makeRun, openGift, step } from './logic.mjs?v=gift1';
-import { makeView } from './view.mjs?v=gift1';
+import { makeView } from './view.mjs?v=friend1';
 import { makeTagFriends, packTagSnapshot, readTagInput, readTagSnapshot, readTagStart, roomCode } from './friends.mjs';
 
 const $ = id => document.getElementById(id);
