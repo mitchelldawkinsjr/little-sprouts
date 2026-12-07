@@ -183,7 +183,7 @@ function pause(fromRoom = false) {
   };
   $('play').focus();
 }
-$('pause').onclick = pause;
+$('pause').onclick = () => pause();
 function timeUp(winner) {
   run.done = true;
   setPhase('win');
