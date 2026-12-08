@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#2f5d34">
   <title>Garden tag · Little Sprouts</title>
   <link rel="stylesheet" href="/lib/game-touch.css?v=1">
-  <link rel="stylesheet" href="./tag.css?v=gift1">
+  <link rel="stylesheet" href="./tag.css?v=friend1">
 </head>
 <body data-game-touch-canvas>
   <main aria-label="Garden tag">
@@ -32,6 +32,29 @@
         <div class="actions">
           <button id="play" class="primary" type="button" data-pad-back disabled>Loading…</button>
           <button id="two" type="button" hidden>Two players</button>
+          <button id="friend" type="button" hidden>Play with a friend</button>
+        </div>
+        <div id="friend-room" hidden>
+          <p>Tag a friend on another device. Each of you runs around the same garden on your own screen. No questions or stars in friend matches.</p>
+          <p id="friend-status" role="status">Start a room, or join a friend's invite.</p>
+          <p id="friend-invite-row" hidden><a id="friend-invite" target="_blank" rel="noopener">Invite link</a>
+            <button id="friend-copy" type="button">Copy link</button></p>
+          <p id="friend-roster" aria-live="polite"></p>
+          <div class="actions" id="friend-setup">
+            <button id="friend-host" type="button">Start room</button>
+            <button id="friend-wifi-host" type="button">Host on same Wi-Fi</button>
+            <button id="friend-wifi-join" type="button">Join on same Wi-Fi</button>
+            <button id="friend-wifi-add" type="button" hidden>Add friend on Wi-Fi</button>
+          </div>
+          <div class="actions" id="friend-code-row">
+            <label for="friend-code">Room code</label>
+            <input id="friend-code" maxlength="4" autocomplete="off" autocapitalize="none" aria-label="Four character room code">
+            <button id="friend-join" type="button">Join room</button>
+          </div>
+          <div class="actions">
+            <button id="friend-start" class="primary" type="button" hidden>Start tag</button>
+            <button id="friend-back" type="button" data-pad-back>Back to solo</button>
+          </div>
         </div>
         <div id="how">
           <p id="help-keys">Arrows or WASD to run, Space to jump. Drag the mouse to look around. Two players: player 1 uses WASD and Space, player 2 uses the arrows and Enter.</p>
@@ -42,6 +65,6 @@
     </section>
     <div id="count" hidden><strong id="count-digit"></strong><span id="count-label" role="status"></span></div>
   </main>
-  <script type="module" src="./game.mjs?v=gift2"></script>
+  <script type="module" src="./game.mjs?v=friend1"></script>
 </body>
 </html>

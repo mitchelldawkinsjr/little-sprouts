@@ -266,7 +266,7 @@ export function makeView(host) {
   return {
     area: canvas,
     setBuddies,
-    draw(run, names, yaws, dt, snap = false) {
+    draw(run, names, yaws, dt, snap = false, splitScreen = run.two) {
       setMap(run.mode - 1);
       const t = run.time;
       run.players.forEach((p, i) => {
@@ -313,7 +313,7 @@ export function makeView(host) {
       if (flies && !still) flies.rotation.y = t * .03;
 
       const W = host.clientWidth, H = host.clientHeight;
-      const views = run.two ? [[0, 0, W / 2, H], [W / 2, 0, W / 2, H]] : [[0, 0, W, H]];
+      const views = splitScreen ? [[0, 0, W / 2, H], [W / 2, 0, W / 2, H]] : [[0, 0, W, H]];
       views.forEach(([x, y, w, h], i) => {
         const cam = cams[i];
         cam.aspect = w / h;

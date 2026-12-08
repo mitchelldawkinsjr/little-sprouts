@@ -63,3 +63,14 @@ jobs:
         run: npm --prefix tools/browser run test:iphone
         env:
           SPEECH_BROWSER: ${{ matrix.browser }}
+      - name: Check Paint Rivals loadout fits a single iPhone screen
+        run: npm --prefix tools/browser run test:rivals
+        env:
+          SPEECH_BROWSER: ${{ matrix.browser }}
+      - name: Upload Paint Rivals phone screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paint-rivals-${{ matrix.browser }}
+          path: tools/browser/artifacts/*.png
+          if-no-files-found: ignore
