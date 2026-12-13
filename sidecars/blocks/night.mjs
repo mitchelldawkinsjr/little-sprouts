@@ -154,6 +154,28 @@ export function canGrab(bug, player, safe, reach) {
   return Math.hypot(player.x - bug.x, player.z - bug.z) < reach && Math.abs(player.y - bug.y) < 2.6;
 }
 
+// After a munch the player wakes up shielded for a moment: the bugs can't grab them or web them,
+// and back off to circle, as they do round a house. Time to run for shelter.
+export const SHIELD = 3;        // seconds
+export const WAKE_RING = 14;    // with no shelter to go back to, look this far around the start for a quiet spot
+
+/**
+ * Where a munched player wakes up: the last place they were safe (inside a house) when there is one;
+ * otherwise, of the candidate spots, the one farthest from the nearest bug still coming.
+ * Spots and bugs are { x, z }.
+ */
+export function respawnSpot(safeSpot, candidates, bugs) {
+  if (safeSpot) return safeSpot;
+  const coming = bugs.filter(bug => bug.state === 'come');
+  let best = candidates[0];
+  let bestFar = -1;
+  for (const spot of candidates) {
+    const far = Math.min(Infinity, ...coming.map(bug => Math.hypot(bug.x - spot.x, bug.z - spot.z)));
+    if (far > bestFar) { bestFar = far; best = spot; }
+  }
+  return best;
+}
+
 /** Spoken and shown lines. Each one is baked in lib/speech-core.mjs. */
 export const LINES = {
   warn: 'Night is coming. Build a house with a roof, and go inside!',

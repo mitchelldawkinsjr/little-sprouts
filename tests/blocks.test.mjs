@@ -308,3 +308,18 @@ test('the fourth right answer wins the hedgehog, and its question asks it to cou
   }
   assert.equal(localQuestion(Math.random, 0, { pet: true }).tough, true, 'the first box stays the tough one');
 });
+
+test('after a munch the player wakes up back in shelter, or else as far from the bugs as it can, shielded a few seconds', async () => {
+  const { SHIELD, respawnSpot, bugTarget: target } = await import('../sidecars/blocks/night.mjs');
+  assert.ok(SHIELD >= 2 && SHIELD <= 4);
+  const start = { x: 0, z: 0 }, east = { x: 14, z: 0 }, west = { x: -14, z: 0 };
+  const bugs = [{ x: 1, z: 0, state: 'come' }, { x: 12, z: 2, state: 'come' }, { x: -13, z: 0, state: 'leave' }];
+  assert.equal(respawnSpot(null, [start, east, west], bugs), west, 'the bug going home does not count');
+  const house = { x: 50, z: 50 };
+  assert.equal(respawnSpot(house, [start, east, west], bugs), house, 'a shelter wins');
+  assert.equal(respawnSpot(null, [start], []), start, 'no bugs: the start');
+  // While shielded the bugs treat the player as safe: they circle rather than come in, and cannot grab.
+  const bug = { x: 1, z: 0, spin: 0 };
+  assert.ok(Math.hypot(target(bug, start, true).x, target(bug, start, true).z) > 5);
+  assert.equal(canGrab({ x: 0.5, z: 0, y: 0 }, { x: 0, z: 0, y: 0 }, true, 2), false);
+});
