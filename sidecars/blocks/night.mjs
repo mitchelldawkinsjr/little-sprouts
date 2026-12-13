@@ -1,8 +1,9 @@
 // Block meadow's day and night, and the night bugs' rules. No Three.js here, so tests can load it.
 //
 // Each visit starts in the morning. The day is long enough to find a gift box or two and put up
-// walls and a roof. Then the light fades, a big caterpillar and a big spider come out, and anyone
-// standing inside something they built (a roof overhead, walls on every side) is safe.
+// walls and a roof. Then the light fades, a big caterpillar, a big spider and a dragon come out, and
+// anyone standing inside something they built (a roof overhead, walls on every side) is safe.
+// Flying is no hiding place: the dragon flies too, and the spider shoots webs that pull you down.
 
 export const DAY = 150;       // seconds of full light
 export const DUSK = 12;       // light fading
@@ -71,20 +72,55 @@ export function feetBlock(eyeY) {
 export const BUGS = {
   caterpillar: { speed: 3.1, reach: 1.7, delay: 0, label: 'caterpillar' },
   spider: { speed: 4.0, reach: 1.8, delay: 7, label: 'spider' },
+  // Flies in over everything, high up, then swoops down to the player's height to grab.
+  dragon: { speed: 4.6, reach: 2.2, delay: 10, label: 'dragon', flies: true },
   // Made fresh each night from the Boss chase parts (lib/boss-design.mjs).
   boss: { speed: 3.5, reach: 1.8, delay: 12, label: 'night bug' }
 };
 export const MAX_BUGS = 8;
 
 /**
- * Who comes out on night n (0 for the first): the caterpillar and the spider, then one more
- * made-up bug each night after, up to MAX_BUGS. Later ones wait a little longer to set out.
+ * Who comes out on night n (0 for the first): the caterpillar, the spider and the dragon, then one
+ * more made-up bug each night after, up to MAX_BUGS. Later ones wait a little longer to set out.
  */
+const FIRST = ['caterpillar', 'spider', 'dragon'];
 export function nightBugs(n) {
-  const count = Math.min(MAX_BUGS, 2 + Math.max(0, Math.floor(n) || 0));
-  return Array.from({ length: count }, (_, i) => i === 0 ? { kind: 'caterpillar', delay: BUGS.caterpillar.delay }
-    : i === 1 ? { kind: 'spider', delay: BUGS.spider.delay }
-    : { kind: 'boss', delay: BUGS.boss.delay + (i - 2) * 5 });
+  const count = Math.min(MAX_BUGS, FIRST.length + Math.max(0, Math.floor(n) || 0));
+  return Array.from({ length: count }, (_, i) => i < FIRST.length ? { kind: FIRST[i], delay: BUGS[FIRST[i]].delay }
+    : { kind: 'boss', delay: BUGS.boss.delay + (i - FIRST.length) * 5 });
+}
+
+export const CRUISE = 6;   // a flying bug cruises this high over the ground (or the player) while far off
+export const SWOOP = 7;    // within this distance it drops to the player's height
+
+/**
+ * The height a flying bug heads for: high over the ground and the player while far away, then
+ * down to the player's feet height (never below the ground) once it is close enough to swoop.
+ */
+export function flyHeight(ground, playerY, far) {
+  if (far > SWOOP) return Math.max(ground + CRUISE, playerY + 2);
+  return Math.max(ground + 0.3, playerY);
+}
+
+// The spider's webs: shot at a player it cannot reach because they are up high (flying, or on top
+// of a tower). A web that hits stops the flying, so the player drops to the ground, stuck a moment.
+export const WEB = { range: 18, above: 2.6, every: 3.5, speed: 12, life: 2.6, hit: 1.4, stuck: 1.8 };
+
+/** Can this bug shoot a web at the player right now? Only the spider, only out in the open, only up high. */
+export function canWeb(bug, player, safe) {
+  if (safe || bug.kind !== 'spider') return false;
+  return player.y - bug.y >= WEB.above && Math.hypot(player.x - bug.x, player.z - bug.z) <= WEB.range;
+}
+
+/** Fly a web toward a target (it bends a little to follow). Returns the new spot and whether it hit. */
+export function stepWeb(web, target, dt) {
+  const dx = target.x - web.x, dy = target.y - web.y, dz = target.z - web.z;
+  const far = Math.hypot(dx, dy, dz);
+  if (far <= WEB.hit) return { x: web.x, y: web.y, z: web.z, hit: true };
+  const go = Math.min(far, WEB.speed * dt);
+  const k = go / far;
+  const next = { x: web.x + dx * k, y: web.y + dy * k, z: web.z + dz * k };
+  return { ...next, hit: Math.hypot(target.x - next.x, target.y - next.y, target.z - next.z) <= WEB.hit };
 }
 export const COME_FROM = 30;    // the bugs start this far away, out in the dark
 export const CIRCLE = 7;        // around a safe player, they keep this far off
@@ -125,5 +161,7 @@ export const LINES = {
   morning: 'Good morning! The bugs went home.',
   caterpillar: 'Munch! The caterpillar got you. Hide inside a house at night.',
   spider: 'Munch! The spider got you. Hide inside a house at night.',
+  dragon: 'Chomp! The dragon got you. Flying is not safe at night. Hide inside a house.',
+  webbed: 'Splat! A spider web got you. Wiggle free!',
   boss: 'Munch! A night bug got you. Hide inside a house at night.'
 };
