@@ -39,6 +39,10 @@
     #fade { position: fixed; inset: 0; z-index: 5; background: #05070f; opacity: 0; pointer-events: none; transition: opacity .35s ease; }
     #fade.on { opacity: 1; }
     body.grabbed #cross, body.grabbed #bar, body.grabbed #tools, body.grabbed #stick { visibility: hidden; }
+    /* Just woken up after a munch: a blinking golden shield round the screen while the bugs can't grab. */
+    body.shielded::after { content: ""; position: fixed; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 6px #f5d400, inset 0 0 60px 18px rgb(245 212 0 / 55%); animation: shield-blink .5s steps(2, jump-none) infinite; }
+    @keyframes shield-blink { 50% { opacity: .25; } }
+    @media (prefers-reduced-motion: reduce) { body.shielded::after { animation: none; } }
     #note { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 3; margin: 0; padding: 8px 16px; border-radius: 14px; background: var(--leaf); color: var(--paper); font-weight: 800; font-size: clamp(16px, 2.6vw, 22px); pointer-events: none; text-align: center; max-width: 86vw; }
     #note[hidden] { display: none; }
 
@@ -155,6 +159,6 @@
   </div>
   <div id="loading"><span class="sprout" aria-hidden="true">🌱</span><span id="loadingText">Growing the meadow…</span></div>
   <script type="importmap">{ "imports": { "three": "../../vendor/three/build/three.module.js?v=r187" } }</script>
-  <script type="module" src="game.js?v=pet1"></script>
+  <script type="module" src="game.js?v=wake1"></script>
 </body>
 </html>

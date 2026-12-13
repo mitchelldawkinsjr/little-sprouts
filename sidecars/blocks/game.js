@@ -21,7 +21,7 @@ import { questionHolding } from '../../lib/hold.js?v=hold2';
 import { actionDown, axisDir, held, moveDirs, nextIndex, readPad } from '../../lib/pad-core.mjs?v=pad-blocks';
 import { resolveAutoQuality, pixelRatioCap, rendererOptions, isPerformanceTier } from '../../lib/device-tier.mjs?v=low-end1';
 import { chestDistance, goalFrom, localQuestion, nextLetterOk, normalizeAsk, readSave } from './quiz.mjs?v=pet1';
-import { BUGS, COME_FROM, CYCLE, LINES, MAX_BUGS, NIGHT, WEB, bugTarget, canGrab, canWeb, feetBlock, flyHeight, nightBugs, sheltered, skyAt, stepToward, stepWeb } from './night.mjs?v=dragon1';
+import { BUGS, COME_FROM, CYCLE, LINES, MAX_BUGS, NIGHT, SHIELD, WAKE_RING, WEB, bugTarget, respawnSpot, canGrab, canWeb, feetBlock, flyHeight, nightBugs, sheltered, skyAt, stepToward, stepWeb } from './night.mjs?v=wake1';
 import { bossName, randomBoss } from '../../lib/boss-design.mjs';
 import { animate as animateBug, animateHedgehog, dropBug, makeBossBug, makeCaterpillar, makeDragon, makeHedgehog, makeSpider, makeWeb } from './bugs.js?v=pet1';
 import { PET, PET_LINES, knockBack, nightsLeft, petGoal, petLastNight, petPrey } from './pet.mjs?v=pet1';
@@ -645,6 +645,7 @@ const night = {
   bugs: [],            // { kind, model, x, z, y, spin, t, state: 'come' | 'grab' | 'leave', fade }
   webs: [],            // { mesh, x, y, z, age } spider webs in the air
   stuckUntil: 0,       // a web hit: the player can't move until this time (ms)
+  shieldUntil: 0,      // just woken up after a munch: no bug can grab or web the player until this time (ms)
   spawned: new Set(),  // `${night}:${kind}` already out this night
   grab: null           // { bug, t, from, look }
 };
@@ -742,8 +743,8 @@ function stepBugs(dt, now) {
       if (!night.spawned.has(key) && into >= delay && spawnBug(kind)) night.spawned.add(key);
     });
   }
-  // A lit lantern keeps the bugs off just like a house: they circle at a distance.
-  const safe = checkSafe(now) || powers.lantern === 'lit';
+  // A lit lantern, or the shield after waking up, keeps the bugs off just like a house: they circle at a distance.
+  const safe = checkSafe(now) || powers.lantern === 'lit' || now < night.shieldUntil;
   for (let i = night.bugs.length - 1; i >= 0; i--) {
     const bug = night.bugs[i];
     const rule = BUGS[bug.kind];
@@ -896,13 +897,22 @@ function letGo() {
   $('munch').hidden = true;
   g.bug.state = 'leave';
   g.bug.fade = 0.6;
-  const spot = night.safeSpot || startSpot;
+  // Wake up back in the last shelter; with none, at the quiet spot near the start farthest from the bugs.
+  const ring = Array.from({ length: 8 }, (_, i) => {
+    const x = startSpot.x + Math.cos(i * Math.PI / 4) * WAKE_RING;
+    const z = startSpot.z + Math.sin(i * Math.PI / 4) * WAKE_RING;
+    const ground = voxels.GroundAt(Math.round(x), Math.round(z));
+    return ground != null && ground > voxel_block_builder.OCEAN_LEVEL + 1 ? new THREE.Vector3(x, ground + 3, z) : null;
+  }).filter(Boolean);
+  const spot = respawnSpot(night.safeSpot, [startSpot, ...ring], night.bugs);
+  night.shieldUntil = performance.now() + SHIELD * 1000;
+  document.body.classList.add('shielded');
   player.input.held = false;
   renderer.uiScene_.visible = true;
   document.body.classList.remove('grabbed');
   player.Teleport(spot.clone());
   tools.enabled = !quest.open;
-  note(`${g.bug.name || `The ${BUGS[g.bug.kind].label}`} let you go. Build a house with a roof and walls, then go inside.`, 4.5);
+  note(`${g.bug.name || `The ${BUGS[g.bug.kind].label}`} let you go. 🛡️ You're safe for a moment: run inside a house!`, 4.5);
   setTimeout(() => $('fade').classList.remove('on'), 250);
 }
 
@@ -1026,8 +1036,11 @@ function paintSky() {
   let text = '';
   let icon = '🌙';
   let kind = 'night';
+  const shield = night.shieldUntil - performance.now();
+  if (shield <= 0 && night.shieldUntil) { night.shieldUntil = 0; document.body.classList.remove('shielded'); }
   if (show) {
-    if (night.safe) { icon = '🏠'; text = sky.phase === 'dawn' ? 'Morning is coming' : 'Safe inside'; kind = 'safe'; }
+    if (shield > 0 && !night.safe) { icon = '🛡️'; text = `Safe for ${Math.ceil(shield / 1000)}s · run to a house!`; kind = 'safe'; }
+    else if (night.safe) { icon = '🏠'; text = sky.phase === 'dawn' ? 'Morning is coming' : 'Safe inside'; kind = 'safe'; }
     else if (powers.lantern === 'lit') { icon = POWERS.lantern.icon; text = 'The lantern keeps the bugs away'; kind = 'safe'; }
     else if (sky.phase === 'day') text = 'Night is coming';
     else if (sky.phase === 'dawn') { icon = '☀️'; text = 'Morning is coming'; kind = ''; }
