@@ -218,10 +218,42 @@ test('the tough question gives a fortress first time, else the little house, so 
 
 test('two bugs the first night, one more each night, up to the most', async () => {
   const { nightBugs, MAX_BUGS } = await import('../sidecars/blocks/night.mjs');
-  assert.deepEqual(nightBugs(0).map(b => b.kind), ['caterpillar', 'spider']);
-  assert.deepEqual(nightBugs(1).map(b => b.kind), ['caterpillar', 'spider', 'boss']);
-  assert.equal(nightBugs(3).length, 5);
+  assert.deepEqual(nightBugs(0).map(b => b.kind), ['caterpillar', 'spider', 'dragon']);
+  assert.deepEqual(nightBugs(1).map(b => b.kind), ['caterpillar', 'spider', 'dragon', 'boss']);
+  assert.equal(nightBugs(3).length, 6);
   assert.equal(nightBugs(99).length, MAX_BUGS);
   const delays = nightBugs(99).map(b => b.delay);
   assert.ok(delays.every((d, i) => !i || d >= delays[i - 1]), 'later bugs set out later');
+});
+
+test('the dragon cruises high while far off, then swoops to the player, never below the ground', async () => {
+  const { flyHeight, CRUISE, SWOOP, BUGS } = await import('../sidecars/blocks/night.mjs');
+  assert.equal(BUGS.dragon.flies, true);
+  assert.equal(flyHeight(10, 10, SWOOP + 5), 10 + CRUISE);       // walking player, far: high over the ground
+  assert.equal(flyHeight(10, 30, SWOOP + 5), 32);                // flying player, far: above them
+  assert.equal(flyHeight(10, 30, SWOOP - 1), 30);                // close: down at their height to grab
+  assert.equal(flyHeight(10, 5, SWOOP - 1), 10.3);               // never into the ground
+});
+
+test('the spider webs a player up out of reach, only out in the open and in range', async () => {
+  const { canWeb, canGrab, WEB } = await import('../sidecars/blocks/night.mjs');
+  const spider = { kind: 'spider', x: 0, z: 0, y: 0 };
+  const flying = { x: 5, z: 0, y: 8 };
+  assert.equal(canWeb(spider, flying, false), true);
+  assert.equal(canGrab(spider, flying, false, 1.8), false, 'too high to grab, so it webs instead');
+  assert.equal(canWeb(spider, flying, true), false, 'safe in a house or by a lantern');
+  assert.equal(canWeb(spider, { x: 5, z: 0, y: 1 }, false), false, 'on the ground it just walks over');
+  assert.equal(canWeb(spider, { x: WEB.range + 1, z: 0, y: 8 }, false), false, 'too far');
+  assert.equal(canWeb({ ...spider, kind: 'caterpillar' }, flying, false), false, 'only the spider');
+});
+
+test('a web flies toward the player and hits when it reaches them', async () => {
+  const { stepWeb, WEB } = await import('../sidecars/blocks/night.mjs');
+  const target = { x: 10, y: 5, z: 0 };
+  let web = { x: 0, y: 0, z: 0 };
+  let hit = false;
+  for (let i = 0; i < 100 && !hit; i++) ({ hit, ...web } = stepWeb(web, target, 0.05));
+  assert.equal(hit, true);
+  const first = stepWeb({ x: 0, y: 0, z: 0 }, target, 0.1);
+  assert.ok(Math.abs(Math.hypot(first.x, first.y, first.z) - WEB.speed * 0.1) < 1e-9, 'moves at web speed');
 });

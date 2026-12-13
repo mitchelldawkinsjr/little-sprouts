@@ -21,9 +21,9 @@ import { questionHolding } from '../../lib/hold.js?v=hold2';
 import { actionDown, axisDir, held, moveDirs, nextIndex, readPad } from '../../lib/pad-core.mjs?v=pad-blocks';
 import { resolveAutoQuality, pixelRatioCap, rendererOptions, isPerformanceTier } from '../../lib/device-tier.mjs?v=low-end1';
 import { chestDistance, goalFrom, localQuestion, nextLetterOk, normalizeAsk, readSave } from './quiz.mjs?v=fort1';
-import { BUGS, COME_FROM, CYCLE, LINES, MAX_BUGS, NIGHT, bugTarget, canGrab, feetBlock, nightBugs, sheltered, skyAt, stepToward } from './night.mjs?v=fort1';
+import { BUGS, COME_FROM, CYCLE, LINES, MAX_BUGS, NIGHT, WEB, bugTarget, canGrab, canWeb, feetBlock, flyHeight, nightBugs, sheltered, skyAt, stepToward, stepWeb } from './night.mjs?v=dragon1';
 import { bossName, randomBoss } from '../../lib/boss-design.mjs';
-import { animate as animateBug, dropBug, makeBossBug, makeCaterpillar, makeSpider } from './bugs.js?v=fort1';
+import { animate as animateBug, dropBug, makeBossBug, makeCaterpillar, makeDragon, makeSpider, makeWeb } from './bugs.js?v=dragon1';
 import { DAY_BOXES, KITS, NEW_DAY, POWERS, TOO_CLOSE, TOUGH_LINE, boosts, facingFromYaw, kitCells, kitToWorld, prizeFor, toughPrize, FIRST_HOME_CHOICES, allRewards } from './prizes.mjs?v=fort1';
 import { makeWorldFriends, mountWorldFriendControls } from '../../lib/world-friends.mjs';
 import { SEND_EVERY, SKY_EVERY, STILL_EVERY, readEdit, readSpot, worldCollector, worldParts } from './friends.mjs?v=blocks5';
@@ -634,6 +634,8 @@ const night = {
   safeAt: 0,
   safeSpot: null,      // the last place the player was safe, where a caught player is set down
   bugs: [],            // { kind, model, x, z, y, spin, t, state: 'come' | 'grab' | 'leave', fade }
+  webs: [],            // { mesh, x, y, z, age } spider webs in the air
+  stuckUntil: 0,       // a web hit: the player can't move until this time (ms)
   spawned: new Set(),  // `${night}:${kind}` already out this night
   grab: null           // { bug, t, from, look }
 };
@@ -677,13 +679,14 @@ function spawnBug(kind) {
     const angle = rnd() * Math.PI * 2;
     const x = feet.x + Math.cos(angle) * far;
     const z = feet.z + Math.sin(angle) * far;
-    const y = groundUnder(x, z, null);
-    if (y == null) continue;
+    const ground = groundUnder(x, z, null);
+    if (ground == null) continue;
+    const y = BUGS[kind].flies ? flyHeight(ground, feet.y, COME_FROM) : ground;
     const design = kind === 'boss' ? randomBoss(rnd) : null;
-    const model = design ? makeBossBug(design) : kind === 'spider' ? makeSpider() : makeCaterpillar();
+    const model = design ? makeBossBug(design) : kind === 'spider' ? makeSpider() : kind === 'dragon' ? makeDragon() : makeCaterpillar();
     model.segs.forEach(seg => seg.position.set(x, y, z));
     renderer.scene_.add(model.group);
-    const bug = { kind, model, name: design ? bossName(design) : '', x, z, y, spin: angle, heading: angle + Math.PI, t: rnd() * 10, state: 'come', fade: 0, hp: kind === 'boss' ? 6 : kind === 'spider' ? 3 : 2 };
+    const bug = { kind, model, name: design ? bossName(design) : '', x, z, y, spin: angle, heading: angle + Math.PI, t: rnd() * 10, state: 'come', fade: 0, hp: kind === 'boss' ? 6 : kind === 'dragon' ? 4 : kind === 'spider' ? 3 : 2, nextWeb: 0 };
     placeBug(bug, 0);
     night.bugs.push(bug);
     return true;
@@ -749,6 +752,11 @@ function stepBugs(dt, now) {
       if (safe && step.far < 0.5) bug.heading = Math.atan2(feet.x - bug.x, feet.z - bug.z);
       bug.fade = Math.min(1, bug.fade + dt / 1.2);
       if (!player.waiting_ && canGrab(bug, feet, safe, rule.reach * 1.3)) startGrab(bug);
+      // Up high where it can't reach: the spider shoots a web instead.
+      if (!player.waiting_ && !night.grab && now >= night.stuckUntil && bug.t >= bug.nextWeb && bug.fade >= 1 && canWeb(bug, feet, safe)) {
+        shootWeb(bug);
+        bug.nextWeb = bug.t + WEB.every;
+      }
     } else if (bug.state === 'leave') {
       const away = stepToward(bug, { x: bug.x * 2 - feet.x, z: bug.z * 2 - feet.z }, rule.speed * 1.4, dt);
       if (away.heading != null) bug.heading = away.heading;
@@ -763,10 +771,69 @@ function stepBugs(dt, now) {
       }
     }
     const ground = groundUnder(bug.x, bug.z, bug.y);
-    bug.y += (ground - bug.y) * Math.min(1, dt * 8);
+    const height = !rule.flies ? ground
+      : bug.state === 'leave' ? ground + 12
+      : flyHeight(ground, feet.y, Math.hypot(feet.x - bug.x, feet.z - bug.z));
+    bug.y += (height - bug.y) * Math.min(1, dt * (rule.flies ? 2.5 : 8));
     animateBug(bug.model, bug.t, Math.max(0.15, Math.min(1.4, pace)), night.grab?.bug === bug);
     placeBug(bug, dt);
   }
+}
+
+// The spider's webs. A web flies at the player; one that hits stops the flying, so they drop to the
+// ground, and holds them still a moment, stuck in the web, where the bugs can reach them.
+function shootWeb(bug) {
+  const mesh = makeWeb();
+  const web = { mesh, x: bug.x, y: bug.y + 2.2, z: bug.z, age: 0 };
+  mesh.position.set(web.x, web.y, web.z);
+  renderer.scene_.add(mesh);
+  night.webs.push(web);
+  blip(520, 0.18, 'triangle', 0.06);
+}
+
+function clearWebs() {
+  for (const web of night.webs) renderer.scene_.remove(web.mesh);
+  night.webs.length = 0;
+}
+
+function stepWebs(dt, now) {
+  const paused = quest.open || questionHolding() || night.grab;
+  const eye = player.camera_.position;
+  for (let i = night.webs.length - 1; i >= 0; i--) {
+    const web = night.webs[i];
+    if (!paused) {
+      web.age += dt;
+      const next = stepWeb(web, { x: eye.x, y: eye.y - 0.5, z: eye.z }, dt);
+      Object.assign(web, { x: next.x, y: next.y, z: next.z });
+      web.mesh.position.set(web.x, web.y, web.z);
+      web.mesh.lookAt(eye);
+      web.mesh.rotateZ(web.age * 4);
+      web.mesh.scale.setScalar(0.6 + Math.min(1, web.age * 2));
+      if (next.hit && !player.waiting_) webbed(now);
+      if (!next.hit && web.age < WEB.life) continue;
+    } else if (!night.grab) continue;
+    renderer.scene_.remove(web.mesh);
+    night.webs.splice(i, 1);
+  }
+  if (night.stuckUntil && now >= night.stuckUntil) unstick();
+}
+
+function webbed(now) {
+  if (night.stuckUntil > now) return;
+  night.stuckUntil = now + WEB.stuck * 1000;
+  player.flying = false;
+  player.input.frozen = true;
+  $('webbed').hidden = false;
+  blip(300, 0.25, 'sawtooth', 0.06);
+  note('🕸️ Splat! A spider web got you. Wiggle free!', 2.5);
+  speakLine(LINES.webbed);
+}
+
+function unstick() {
+  night.stuckUntil = 0;
+  $('webbed').hidden = true;
+  // A question card or a prize picker that opened meanwhile keeps the player still until it closes.
+  if (!quest.open && tools.enabled) player.input.frozen = false;
 }
 
 // Caught: the camera is lifted to the bug's mouth, it munches, the screen goes dark, and the player
@@ -775,6 +842,8 @@ const grabLook = new THREE.Vector3();
 const grabSpot = new THREE.Vector3();
 function startGrab(bug) {
   if (night.grab) return;
+  if (night.stuckUntil) unstick();
+  clearWebs();
   night.grab = { bug, t: 0, from: player.camera_.position.clone(), fromQ: player.camera_.quaternion.clone(), said: false };
   bug.heading = Math.atan2(player.camera_.position.x - bug.x, player.camera_.position.z - bug.z);
   player.input.held = true;
@@ -858,6 +927,7 @@ function stepNight(dt, now) {
   lastWarn = sky.warn && sky.phase === 'day';
   lastPhase = sky.phase;
   stepBugs(dt, now);
+  stepWebs(dt, now);
   stepGrab(dt);
   paintSky();
 }

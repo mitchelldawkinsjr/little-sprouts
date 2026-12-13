@@ -29,6 +29,13 @@
     #sky.safe { background: #e7f0df; color: var(--leaf); }
     #munch { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%) rotate(-6deg); z-index: 6; margin: 0; font-family: "Arial Black", Impact, system-ui, sans-serif; font-weight: 900; font-size: clamp(56px, 13vw, 132px); color: #f5d400; -webkit-text-stroke: 4px #16382c; text-shadow: 0 6px 0 #16382c; pointer-events: none; letter-spacing: .03em; }
     #munch[hidden] { display: none; }
+    /* Stuck in a spider web: a white net over the screen for a moment. */
+    #webbed { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: grid; place-items: center;
+      background:
+        repeating-conic-gradient(from 0deg at 50% 50%, #ffffff00 0deg 20deg, #ffffffb0 20deg 21.5deg),
+        repeating-radial-gradient(circle at 50% 50%, #ffffff00 0 52px, #ffffff99 52px 55px); }
+    #webbed p { margin: 0; font-family: "Arial Black", Impact, system-ui, sans-serif; font-weight: 900; font-size: clamp(40px, 9vw, 96px); color: #ffffff; -webkit-text-stroke: 3px #3a2b5c; text-shadow: 0 5px 0 #3a2b5c; transform: rotate(4deg); }
+    #webbed[hidden] { display: none; }
     #fade { position: fixed; inset: 0; z-index: 5; background: #05070f; opacity: 0; pointer-events: none; transition: opacity .35s ease; }
     #fade.on { opacity: 1; }
     body.grabbed #cross, body.grabbed #bar, body.grabbed #tools, body.grabbed #stick { visibility: hidden; }
@@ -119,6 +126,7 @@
   </div>
   <p id="note" role="status" aria-live="polite" hidden></p>
   <p id="munch" aria-hidden="true" hidden>MUNCH!</p>
+  <div id="webbed" aria-hidden="true" hidden><p>SPLAT!</p></div>
   <div id="fade" aria-hidden="true"></div>
   <div id="friendBox" data-pad-menu data-touch-ignore hidden>
     <p id="friendText" role="status"></p>
@@ -147,6 +155,6 @@
   </div>
   <div id="loading"><span class="sprout" aria-hidden="true">🌱</span><span id="loadingText">Growing the meadow…</span></div>
   <script type="importmap">{ "imports": { "three": "../../vendor/three/build/three.module.js?v=r187" } }</script>
-  <script type="module" src="game.js?v=flight1"></script>
+  <script type="module" src="game.js?v=dragon1"></script>
 </body>
 </html>

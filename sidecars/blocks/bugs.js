@@ -1,5 +1,5 @@
-// The night bugs in Block meadow: a big blocky caterpillar (the same build as Garden dash's chaser)
-// and a big blocky spider. Each model faces +x and stands with its feet at y = 0.
+// The night bugs in Block meadow: a big blocky caterpillar (the same build as Garden dash's chaser),
+// a big blocky spider and a flying blocky dragon. Each model faces +x and stands with its feet at y = 0.
 // `mouth` marks where a caught player's eyes are held, just in front of the jaws, and `face`
 // where the camera looks while held.
 import * as THREE from '../../vendor/three/build/three.module.js?v=r187';
@@ -19,7 +19,14 @@ const MAT = {
   purple: mat(0x6b4aa0),
   purpleDark: mat(0x4a3373),
   spot: mat(0xf2a7c8),
-  fang: glow(0xfff4d6)
+  fang: glow(0xfff4d6),
+  scale: mat(0x2f9e8f),
+  scaleDark: mat(0x1f6f66),
+  belly: mat(0xf4c95d),
+  wing: new THREE.MeshLambertMaterial({ color: 0xe0574f, flatShading: true, side: THREE.DoubleSide }),
+  horn: glow(0xfff4d6),
+  eyeGlow: glow(0xffe066),
+  web: new THREE.MeshBasicMaterial({ color: 0xf4f6ff, transparent: true, opacity: 0.85 })
 };
 
 const unit = new THREE.BoxGeometry(1, 1, 1);
@@ -131,6 +138,97 @@ export function makeSpider(scale = 1.3) {
   return { kind: 'spider', group, lead, segs: [lead], head, jaw, mouth, face, body, gap: 0, legs };
 }
 
+/* ---------- the dragon: a long body, a snout with a jaw, two flapping wings and a tail ---------- */
+
+export function makeDragon() {
+  const body = new THREE.Group();
+  body.add(box(2.4, 1.2, 1.3, MAT.scale, 0, 1.6, 0), box(2.0, 0.35, 1.0, MAT.belly, 0.1, 1.0, 0));
+  // Back spikes.
+  for (let i = 0; i < 4; i++) body.add(box(0.3, 0.35, 0.18, MAT.belly, 0.8 - i * 0.55, 2.35, 0));
+  const head = new THREE.Group();
+  head.position.set(1.7, 2.3, 0);
+  head.add(box(0.5, 0.7, 0.6, MAT.scale, -0.35, -0.3, 0)); // neck
+  head.add(box(1.0, 0.8, 0.9, MAT.scaleDark), box(0.75, 0.4, 0.7, MAT.scale, 0.75, -0.1, 0));
+  for (const z of [-0.28, 0.28]) {
+    const eye = box(0.12, 0.26, 0.24, MAT.eyeGlow, 0.5, 0.2, z);
+    eye.add(box(1.1, 0.5, 0.45, MAT.pupil, 0.3, 0, 0));
+    head.add(eye);
+    const horn = box(0.14, 0.5, 0.14, MAT.horn, -0.3, 0.6, z);
+    horn.rotation.z = 0.5;
+    head.add(horn);
+  }
+  const jaw = new THREE.Group();
+  jaw.position.set(0.5, -0.35, 0);
+  jaw.add(box(0.85, 0.22, 0.6, MAT.scaleDark, 0.35, -0.08, 0));
+  for (const z of [-0.18, 0.18]) jaw.add(box(0.1, 0.16, 0.1, MAT.fang, 0.6, 0.1, z));
+  head.add(jaw);
+  const mouth = new THREE.Object3D();
+  mouth.position.set(2.6, 0, 0);
+  head.add(mouth);
+  const face = new THREE.Object3D();
+  face.position.set(0.6, 0, 0);
+  head.add(face);
+  body.add(head);
+
+  // Wings hinge at the shoulders and flap up and down.
+  const wings = [];
+  for (const side of [1, -1]) {
+    const hinge = new THREE.Group();
+    hinge.position.set(0.3, 2.1, side * 0.6);
+    const arm = box(0.2, 0.18, 2.4, MAT.scaleDark, 0, 0, side * 1.2);
+    const sail = box(1.4, 0.06, 2.3, MAT.wing, -0.65, -0.05, side * 1.25);
+    const tip = box(0.9, 0.06, 1.0, MAT.wing, -0.45, -0.05, side * 2.6);
+    hinge.add(arm, sail, tip);
+    body.add(hinge);
+    wings.push({ hinge, side });
+  }
+
+  // A tail of shrinking blocks that sways.
+  const tail = [];
+  let parent = body;
+  let x = -1.2;
+  for (let i = 0; i < 4; i++) {
+    const joint = new THREE.Group();
+    joint.position.set(x, i === 0 ? 1.6 : 0, 0);
+    const size = 0.8 - i * 0.15;
+    joint.add(box(0.8, size, size, i % 2 ? MAT.scale : MAT.scaleDark, -0.4, 0, 0));
+    parent.add(joint);
+    tail.push(joint);
+    parent = joint;
+    x = -0.8;
+  }
+  tail[tail.length - 1].add(box(0.4, 0.5, 0.08, MAT.belly, -0.9, 0, 0));
+
+  // Little legs tucked under while flying.
+  for (const [lx, z] of [[0.7, 0.45], [0.7, -0.45], [-0.6, 0.45], [-0.6, -0.45]]) body.add(box(0.25, 0.5, 0.25, MAT.scaleDark, lx, 0.8, z));
+
+  const lead = new THREE.Group();
+  lead.add(body);
+  const group = new THREE.Group();
+  group.add(lead);
+  return { kind: 'dragon', group, lead, segs: [lead], head, jaw, mouth, face, body, wings, tail, gap: 0, base: 1.2, legs: [] };
+}
+
+/* ---------- a spider web shot through the air: a little blocky net ---------- */
+
+export function makeWeb() {
+  const web = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const strand = box(1.3, 0.07, 0.07, MAT.web);
+    strand.rotation.z = (i * Math.PI) / 4;
+    web.add(strand);
+  }
+  for (const r of [0.3, 0.55]) {
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + Math.PI / 8;
+      const bit = box(0.07, r * 0.8, 0.07, MAT.web, Math.cos(a) * r, Math.sin(a) * r, 0);
+      bit.rotation.z = a;
+      web.add(bit);
+    }
+  }
+  return web;
+}
+
 /* ---------- made-up bugs: any Boss chase design, stood on the ground ---------- */
 
 export function makeBossBug(design) {
@@ -152,6 +250,14 @@ export function makeBossBug(design) {
 /** Walk cycle: legs step and the body bobs. `pace` grows with speed; `t` is the bug's own clock. */
 export function animate(bug, t, pace, chomp = 0) {
   if (bug.boss) { bug.boss.animate(t, pace, chomp ? 1 : 0); return; }
+  if (bug.kind === 'dragon') {
+    const flap = Math.sin(t * 6);
+    for (const wing of bug.wings) wing.hinge.rotation.x = wing.side * (flap * 0.75 - 0.15);
+    bug.body.position.y = flap * 0.12;
+    bug.tail.forEach((joint, i) => { joint.rotation.y = Math.sin(t * 3 - i * 0.7) * 0.25; });
+    bug.jaw.rotation.z = chomp ? -0.2 - Math.abs(Math.sin(t * 16)) * 0.5 : -0.05 + Math.sin(t * 2) * 0.05;
+    return;
+  }
   if (bug.kind === 'spider') {
     for (const leg of bug.legs) {
       const s = Math.sin(t * 9 * pace + leg.phase);
