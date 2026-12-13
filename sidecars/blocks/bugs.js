@@ -26,7 +26,10 @@ const MAT = {
   wing: new THREE.MeshLambertMaterial({ color: 0xe0574f, flatShading: true, side: THREE.DoubleSide }),
   horn: glow(0xfff4d6),
   eyeGlow: glow(0xffe066),
-  web: new THREE.MeshBasicMaterial({ color: 0xf4f6ff, transparent: true, opacity: 0.85 })
+  web: new THREE.MeshBasicMaterial({ color: 0xf4f6ff, transparent: true, opacity: 0.85 }),
+  spine: mat(0x7a5536),
+  spineTip: mat(0xd9b48a),
+  fur: mat(0xe9cfa3)
 };
 
 const unit = new THREE.BoxGeometry(1, 1, 1);
@@ -245,6 +248,53 @@ export function makeBossBug(design) {
   const base = 1.2 * boss.scale;
   const gaps = [0, ...boss.spacing.map(d => d / boss.scale * base)];
   return { kind: 'boss', boss, group: boss.group, lead: boss.lead, segs: [boss.lead, ...boss.segs.map(seg => seg.group)], head: boss.head, jaw: boss.jaw, mouth, face, gap: 1.25 * base, gaps, base, lift, legs: [] };
+}
+
+/* ---------- the pet hedgehog: a spiky back, a pointy face and four little feet ---------- */
+
+/**
+ * The child's pet (sidecars/blocks/pet.mjs), not a bug, but built from the same blocks.
+ * `ball` spins when it rolls; `face` is hidden then, so it reads as a spiky ball.
+ */
+export function makeHedgehog() {
+  const ball = new THREE.Group();
+  ball.position.y = 0.55;
+  ball.add(box(1.3, 0.85, 1.0, MAT.spine, -0.05, 0.05, 0));
+  // Spikes: a few rows of short blocks over the back, pale at the tips.
+  for (let i = 0; i < 4; i++) for (const z of [-0.36, 0, 0.36]) {
+    const spike = box(0.22, 0.3, 0.2, (i + (z ? 1 : 0)) % 2 ? MAT.spineTip : MAT.spine, 0.4 - i * 0.3, 0.55, z);
+    spike.rotation.z = 0.5;
+    ball.add(spike);
+  }
+  for (let i = 0; i < 3; i++) for (const z of [-0.58, 0.58]) ball.add(box(0.24, 0.24, 0.22, MAT.spineTip, 0.3 - i * 0.35, 0.2, z));
+  const face = new THREE.Group();
+  face.position.set(0.62, -0.05, 0);
+  face.add(box(0.45, 0.55, 0.75, MAT.fur), box(0.4, 0.28, 0.36, MAT.fur, 0.35, -0.1, 0), box(0.14, 0.14, 0.16, MAT.pupil, 0.6, -0.04, 0));
+  for (const z of [-0.2, 0.2]) {
+    face.add(box(0.06, 0.14, 0.12, MAT.pupil, 0.24, 0.12, z), box(0.18, 0.18, 0.12, MAT.spine, -0.05, 0.32, z * 1.5));
+  }
+  const legs = [];
+  for (const [x, z] of [[0.35, 0.3], [0.35, -0.3], [-0.35, 0.3], [-0.35, -0.3]]) {
+    const leg = box(0.2, 0.3, 0.2, MAT.fur, x, 0.15, z);
+    legs.push(leg);
+  }
+  const lead = new THREE.Group();
+  lead.add(ball, face, ...legs);
+  lead.scale.setScalar(1.4);
+  const group = new THREE.Group();
+  group.add(lead);
+  return { kind: 'hedgehog', group, lead, ball, face, legs };
+}
+
+/** The hedgehog trots on its feet, or curls up and spins as a ball while it rolls (`spin` in radians). */
+export function animateHedgehog(pet, t, pace, rolling, spin) {
+  pet.face.visible = !rolling;
+  pet.legs.forEach((leg, i) => {
+    leg.visible = !rolling;
+    leg.position.y = 0.15 + Math.max(0, Math.sin(t * 14 * pace + (i % 3 ? Math.PI : 0))) * 0.1 * Math.min(1, pace);
+  });
+  pet.ball.position.y = rolling ? 0.5 : 0.55 + Math.abs(Math.sin(t * 14 * pace)) * 0.04;
+  pet.ball.rotation.z = rolling ? -spin : 0;
 }
 
 /** Walk cycle: legs step and the body bobs. `pace` grows with speed; `t` is the bug's own clock. */

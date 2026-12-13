@@ -2,7 +2,7 @@
 //
 // Every right answer still unlocks a new block colour. On top of that, the prizes take turns:
 // a build kit (a ready-made thing the child puts down with one tap), then a power-up
-// (a lantern for the night, super jump, or super speed), then the next kit, and so on.
+// (a lantern for the night, a pet hedgehog, super jump, or super speed), then the next kit, and so on.
 
 export const KITS = {
   house: { label: 'little house', icon: '🏠', line: 'You got a little house! Tap the ground to put it down.' },
@@ -30,9 +30,13 @@ export const POWERS = {
   lantern: { label: 'Lantern', icon: '🏮', line: 'You got a lantern! At night, the bugs stay away from you.' },
   jump: { label: 'Super jump', icon: '🦘', seconds: 90, jump: 1.45, line: 'Super jump! You can jump extra high for a little while.' },
   strength: { label: 'Strong sword', icon: '💪', seconds: 60, line: 'Strong sword! Your sword hits harder for one minute.' },
-  speed: { label: 'Super speed', icon: '⚡', seconds: 40, speed: 1.8, line: 'Super speed! You can run extra fast for a little while.' }
+  speed: { label: 'Super speed', icon: '⚡', seconds: 40, speed: 1.8, line: 'Super speed! You can run extra fast for a little while.' },
+  // Stays for nights, not seconds: see pet.mjs.
+  hedgehog: { label: 'Pet hedgehog', icon: '🦔', line: 'You got a pet hedgehog! For three nights, it rolls into the bugs to help you.' }
 };
-export const POWER_ORDER = ['lantern', 'jump', 'speed', 'strength'];
+export const POWER_ORDER = ['lantern', 'hedgehog', 'jump', 'speed', 'strength'];
+// Both only help at night, so with the bugs turned off they are swapped for super jump.
+export const NIGHT_ONLY = ['lantern', 'hedgehog'];
 export const FIRST_HOME_CHOICES = ['fortress', 'house', 'skyscraper'];
 export function allRewards() { return [...Object.keys(KITS).map(id => ({ kind: 'kit', id })), ...POWER_ORDER.map(id => ({ kind: 'power', id }))]; }
 

@@ -20,11 +20,12 @@ import { voxel_block_builder } from './engine/voxel-block-builder.js?v=blocks5';
 import { questionHolding } from '../../lib/hold.js?v=hold2';
 import { actionDown, axisDir, held, moveDirs, nextIndex, readPad } from '../../lib/pad-core.mjs?v=pad-blocks';
 import { resolveAutoQuality, pixelRatioCap, rendererOptions, isPerformanceTier } from '../../lib/device-tier.mjs?v=low-end1';
-import { chestDistance, goalFrom, localQuestion, nextLetterOk, normalizeAsk, readSave } from './quiz.mjs?v=fort1';
+import { chestDistance, goalFrom, localQuestion, nextLetterOk, normalizeAsk, readSave } from './quiz.mjs?v=pet1';
 import { BUGS, COME_FROM, CYCLE, LINES, MAX_BUGS, NIGHT, WEB, bugTarget, canGrab, canWeb, feetBlock, flyHeight, nightBugs, sheltered, skyAt, stepToward, stepWeb } from './night.mjs?v=dragon1';
 import { bossName, randomBoss } from '../../lib/boss-design.mjs';
-import { animate as animateBug, dropBug, makeBossBug, makeCaterpillar, makeDragon, makeSpider, makeWeb } from './bugs.js?v=dragon1';
-import { DAY_BOXES, KITS, NEW_DAY, POWERS, TOO_CLOSE, TOUGH_LINE, boosts, facingFromYaw, kitCells, kitToWorld, prizeFor, toughPrize, FIRST_HOME_CHOICES, allRewards } from './prizes.mjs?v=fort1';
+import { animate as animateBug, animateHedgehog, dropBug, makeBossBug, makeCaterpillar, makeDragon, makeHedgehog, makeSpider, makeWeb } from './bugs.js?v=pet1';
+import { PET, PET_LINES, knockBack, nightsLeft, petGoal, petLastNight, petPrey } from './pet.mjs?v=pet1';
+import { DAY_BOXES, KITS, NEW_DAY, POWERS, TOO_CLOSE, TOUGH_LINE, boosts, facingFromYaw, kitCells, kitToWorld, prizeFor, toughPrize, FIRST_HOME_CHOICES, NIGHT_ONLY, allRewards } from './prizes.mjs?v=pet1';
 import { makeWorldFriends, mountWorldFriendControls } from '../../lib/world-friends.mjs';
 import { SEND_EVERY, SKY_EVERY, STILL_EVERY, readEdit, readSpot, worldCollector, worldParts } from './friends.mjs?v=blocks5';
 import { BUDDIES, buddyGear, buddyKind, makeBuddy } from '../../lib/buddy3d.mjs?v=gear2';
@@ -473,8 +474,8 @@ function mark(ok) {
   if (reward) ui.Unlock(reward);
   const firstHome = quest.rights === 1;
   const prize = tough ? { kind: 'kit', id: toughPrize(quest.missed) } : prizeFor(quest.rights);
-  // With the bugs turned off there is no night, so a lantern would never light.
-  if (bugsOff && prize.id === 'lantern') prize.id = 'jump';
+  // With the bugs turned off there is no night, so a lantern would never light and the hedgehog has no bugs.
+  if (bugsOff && NIGHT_ONLY.includes(prize.id)) prize.id = 'jump';
   const won = prize.kind === 'kit' ? KITS[prize.id] : POWERS[prize.id];
   if (!firstHome) {
     if (prize.kind === 'kit') ui.AddKit(prize.id);
@@ -529,13 +530,21 @@ function takeAsk(ask) {
   if (ask.tough) {
     note(`🏰 ${TOUGH_LINE}`, 4.5);
     speakLine(TOUGH_LINE);
+  } else if (petNext()) {
+    note(`${POWERS.hedgehog.icon} ${PET_LINES.question}`, 4.5);
+    speakLine(PET_LINES.question);
   }
   if (quest.open) paintCard();
   paintHud();
 }
 
+// Is the next right answer the one that wins the pet hedgehog?
+function petNext() {
+  return !bugsOff && prizeFor(quest.rights + 1).id === 'hedgehog';
+}
+
 function localAsk() {
-  takeAsk(localQuestion(rnd, quest.localIndex++));
+  takeAsk(localQuestion(rnd, quest.localIndex++, { pet: petNext() }));
 }
 
 addEventListener('message', event => {
@@ -897,6 +906,82 @@ function letGo() {
   setTimeout(() => $('fade').classList.remove('on'), 250);
 }
 
+// ---- The pet hedgehog (pet.mjs): trots behind the child, and at night rolls into the bugs.
+const pet = { model: null, x: 0, z: 0, y: 0, heading: 0, t: 0, spin: 0, rest: 0, last: 0 };
+
+function summonPet() {
+  // A second hedgehog prize while one is here: the same one stays longer.
+  pet.last = petLastNight(night.sky);
+  if (pet.model) return;
+  pet.model = makeHedgehog();
+  renderer.scene_.add(pet.model.group);
+  placePetBehind();
+}
+
+function placePetBehind() {
+  const feet = playerFeet();
+  pet.x = feet.x + Math.sin(player.Yaw) * PET.follow;
+  pet.z = feet.z + Math.cos(player.Yaw) * PET.follow;
+  pet.y = groundUnder(pet.x, pet.z, feet.y);
+}
+
+function petGoesHome() {
+  renderer.scene_.remove(pet.model.group);
+  pet.model = null;
+  note(`${POWERS.hedgehog.icon} ${PET_LINES.bye}`, 5);
+  // After the morning line, so the two do not talk over each other.
+  setTimeout(() => speakLine(PET_LINES.bye), 2500);
+}
+
+function stepPet(dt) {
+  if (!pet.model) return;
+  if (nightsLeft(pet.last, night.sky) === 0) { petGoesHome(); return; }
+  const feet = playerFeet();
+  // Left far behind (flown off, or set down after a munch): it catches up at once.
+  if (Math.hypot(pet.x - feet.x, pet.z - feet.z) > COME_FROM) placePetBehind();
+  const paused = quest.open || questionHolding() || night.grab;
+  pet.t += dt;
+  pet.rest = Math.max(0, pet.rest - dt);
+  let pace = 0;
+  let rolling = false;
+  if (!paused) {
+    const prey = pet.rest > 0 ? null : petPrey(feet, night.bugs, (x, z) => groundUnder(x, z, feet.y));
+    const goal = petGoal(pet, feet, prey);
+    rolling = !!prey;
+    if (goal.speed) {
+      const step = stepToward(pet, goal, goal.speed, dt);
+      if (step.heading != null) pet.heading = step.heading;
+      pace = Math.hypot(step.x - pet.x, step.z - pet.z) / Math.max(dt, 1e-4) / PET.walk;
+      pet.x = step.x;
+      pet.z = step.z;
+    } else pet.heading = Math.atan2(feet.x - pet.x, feet.z - pet.z);
+    if (prey && Math.hypot(prey.x - pet.x, prey.z - pet.z) < PET.hit) bonk(prey);
+  }
+  if (rolling && !reduced) pet.spin += dt * PET.roll / 0.5;
+  const ground = groundUnder(pet.x, pet.z, pet.y);
+  pet.y += (ground - pet.y) * Math.min(1, dt * 10);
+  const m = pet.model;
+  m.lead.position.set(pet.x, pet.y, pet.z);
+  m.lead.rotation.y = pet.heading - Math.PI / 2;
+  animateHedgehog(m, pet.t, Math.max(0.2, Math.min(1.6, pace)), rolling, pet.spin);
+}
+
+function bonk(bug) {
+  pet.rest = PET.rest;
+  const back = knockBack(pet, bug);
+  bug.x = back.x;
+  bug.z = back.z;
+  bug.hp -= 1;
+  burst(new THREE.Vector3(bug.x, bug.y + 1, bug.z));
+  blip(560, 0.12, 'triangle', 0.09);
+  const name = bug.name || `the ${BUGS[bug.kind].label}`;
+  if (bug.hp <= 0) {
+    bug.state = 'leave';
+    bug.fade = 0;
+    note(`${POWERS.hedgehog.icon} Bonk! Your hedgehog sent ${name} home.`, 2.5);
+  } else note(`${POWERS.hedgehog.icon} Bonk! Your hedgehog bumped ${name}.`, 2);
+}
+
 let lastPhase = 'day';
 let lastWarn = false;
 function stepNight(dt, now) {
@@ -927,6 +1012,7 @@ function stepNight(dt, now) {
   lastWarn = sky.warn && sky.phase === 'day';
   lastPhase = sky.phase;
   stepBugs(dt, now);
+  stepPet(dt);
   stepWebs(dt, now);
   stepGrab(dt);
   paintSky();
@@ -1033,7 +1119,7 @@ function attackBug(weapon) {
     target.state = 'leave'; target.fade = 0;
     combatStars += target.kind === 'boss' ? 10 : 3;
     if (target.kind === 'boss') {
-      pickReward(allRewards().filter(r => !bugsOff || r.id !== 'lantern'), '🏆 Boss defeated! Choose any reward!', grantPrize);
+      pickReward(allRewards().filter(r => !bugsOff || !NIGHT_ONLY.includes(r.id)), '🏆 Boss defeated! Choose any reward!', grantPrize);
     }
   }
   saveDirty = true;
@@ -1074,7 +1160,8 @@ function placeKit(id, ndc) {
 // Seconds left on super jump and super speed. The lantern is held until night, then lit all night.
 const powers = { jump: 0, speed: 0, strength: 0, lantern: 'off' };   // lantern: 'off' | 'held' | 'lit'
 function powerUp(id) {
-  if (id === 'lantern') powers.lantern = night.sky?.phase === 'night' ? 'lit' : 'held';
+  if (id === 'hedgehog') summonPet();
+  else if (id === 'lantern') powers.lantern = night.sky?.phase === 'night' ? 'lit' : 'held';
   else powers[id] = POWERS[id].seconds;
 }
 
@@ -1099,6 +1186,10 @@ function paintPowers() {
   if (powers.lantern === 'held') parts.push(`${POWERS.lantern.icon} Lantern for tonight`);
   if (powers.jump > 0) parts.push(`${POWERS.jump.icon} ${Math.ceil(powers.jump)}`);
   if (powers.speed > 0) parts.push(`${POWERS.speed.icon} ${Math.ceil(powers.speed)}`);
+  if (pet.model) {
+    const left = nightsLeft(pet.last, night.sky);
+    parts.push(`${POWERS.hedgehog.icon} ${left} night${left === 1 ? '' : 's'}`);
+  }
   const text = parts.join(' · ');
   if (text === lastPowers) return;
   lastPowers = text;
@@ -1498,4 +1589,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 setMode('build');
-if (['localhost', '127.0.0.1'].includes(location.hostname)) globalThis.blockMeadow = { quest, player, tools, voxels, ui, save, night, powers, mark, placeKit, friend, remotes, get link() { return link; } };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) globalThis.blockMeadow = { quest, player, tools, voxels, ui, save, night, powers, pet, mark, placeKit, friend, remotes, get link() { return link; } };
