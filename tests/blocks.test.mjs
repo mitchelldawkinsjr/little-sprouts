@@ -257,3 +257,54 @@ test('a web flies toward the player and hits when it reaches them', async () => 
   const first = stepWeb({ x: 0, y: 0, z: 0 }, target, 0.1);
   assert.ok(Math.abs(Math.hypot(first.x, first.y, first.z) - WEB.speed * 0.1) < 1e-9, 'moves at web speed');
 });
+
+test('the pet hedgehog stays three nights, counting the night it comes, and goes home at the dawn after', async () => {
+  const { PET, nightsLeft, petLastNight } = await import('../sidecars/blocks/pet.mjs');
+  const { CYCLE, DAY, DUSK, NIGHT, skyAt } = await import('../sidecars/blocks/night.mjs');
+  assert.equal(PET.nights, 3);
+  const last = petLastNight(skyAt(10));            // morning of the first day
+  assert.equal(last, 2);
+  assert.equal(nightsLeft(last, skyAt(10)), 3);
+  assert.equal(nightsLeft(last, skyAt(CYCLE * 2 + DAY + DUSK + 1)), 1);   // in its last night
+  assert.equal(nightsLeft(last, skyAt(CYCLE * 2 + DAY + DUSK + NIGHT + 1)), 0);   // that dawn: home
+  // Won in the middle of a night: that night counts. Won at dawn: the next one is its first.
+  assert.equal(petLastNight(skyAt(DAY + DUSK + 5)), 2);
+  assert.equal(petLastNight(skyAt(DAY + DUSK + NIGHT + 1)), 3);
+});
+
+test('the hedgehog goes after the nearest bug it can reach, near the child, and trots behind otherwise', async () => {
+  const { PET, knockBack, petGoal, petPrey } = await import('../sidecars/blocks/pet.mjs');
+  const { BUGS } = await import('../sidecars/blocks/night.mjs');
+  const flat = () => 0;
+  const kid = { x: 0, y: 0, z: 0 };
+  const bug = (x, extra = {}) => ({ x, z: 0, y: 0, state: 'come', fade: 1, ...extra });
+  const near = bug(4), nearer = bug(3);
+  assert.equal(petPrey(kid, [near, nearer], flat), nearer);
+  assert.equal(petPrey(kid, [bug(PET.sense + 1)], flat), null, 'too far from the child');
+  assert.equal(petPrey(kid, [bug(2, { state: 'leave' }), bug(2, { fade: 0.5 })], flat), null, 'leaving or still fading in');
+  assert.equal(petPrey(kid, [bug(2, { y: 6 })], flat), null, 'a dragon up high is out of reach');
+  assert.equal(petPrey(kid, [bug(2, { y: 1 })], flat).y, 1, 'a swooping dragon is not');
+  assert.deepEqual(petGoal({ x: 1, z: 0 }, kid, nearer), { x: 3, z: 0, speed: PET.roll });
+  assert.equal(petGoal({ x: 1, z: 0 }, kid, null).speed, 0, 'close enough: it waits');
+  const trot = petGoal({ x: 10, z: 0 }, kid, null);
+  assert.deepEqual([trot.x, trot.z, trot.speed], [PET.follow, 0, PET.walk]);
+  const back = knockBack({ x: 0, z: 0 }, { x: 1, z: 0 });
+  assert.deepEqual([back.x, back.z], [1 + PET.knock, 0]);
+  assert.ok(PET.roll > Math.max(...Object.values(BUGS).map(b => b.speed)), 'it can catch every bug');
+});
+
+test('the fourth right answer wins the hedgehog, and its question asks it to count bugs', async () => {
+  const { POWERS, NIGHT_ONLY, PRIZE_LINES, prizeFor } = await import('../sidecars/blocks/prizes.mjs');
+  const { PET_LINES } = await import('../sidecars/blocks/pet.mjs');
+  assert.deepEqual(prizeFor(4), { kind: 'power', id: 'hedgehog' });
+  assert.ok(NIGHT_ONLY.includes('lantern') && NIGHT_ONLY.includes('hedgehog'));
+  assert.ok(PRIZE_LINES.includes(POWERS.hedgehog.line));
+  for (const line of Object.values(PET_LINES)) assert.ok(bakedLines.includes(line), line);
+  for (let i = 1; i < 20; i++) {
+    const q = localQuestion(Math.random, i, { pet: true });
+    const count = (q.show.match(/🐛/g) || []).length;
+    assert.equal(q.pet, true);
+    assert.deepEqual(q.choices.filter(c => c.ok).map(c => c.label), [String(count)]);
+  }
+  assert.equal(localQuestion(Math.random, 0, { pet: true }).tough, true, 'the first box stays the tough one');
+});

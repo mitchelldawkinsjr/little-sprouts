@@ -27,16 +27,24 @@ function numberChoices(rnd, answer, n, max) {
   return pickN(rnd, [...set], set.size).map(v => ({ label: String(v), ok: v === answer }));
 }
 
-/** A simple question for the game's own page. Kinds take turns. */
-export function localQuestion(rnd, index = 0) {
+/**
+ * A simple question for the game's own page. Kinds take turns.
+ * `pet`: the answer wins the pet hedgehog, so ask the hedgehog to count the bugs it will chase.
+ */
+export function localQuestion(rnd, index = 0, { pet = false } = {}) {
   // The first one each visit is the tough question: a bigger sum, for the fortress.
   if (index === 0) {
     const a = 6 + Math.floor(rnd() * 7);
     const b = 4 + Math.floor(rnd() * 6);
     return { key: 'local-tough', prompt: `What is ${a} + ${b}?`, show: '', kind: 'math', tough: true, choices: numberChoices(rnd, a + b, 4, 20) };
   }
-  const kind = ['add', 'color', 'count', 'shape'][Math.abs(index) % 4];
   const key = `local-${index}`;
+  if (pet) {
+    const n = 2 + Math.floor(rnd() * 5);
+    const show = `<div class="countrow">${'<span>🐛</span>'.repeat(n)}</div>`;
+    return { key, prompt: 'Help the hedgehog count the bugs. How many?', show, kind: 'math', pet: true, choices: numberChoices(rnd, n, 3, 9) };
+  }
+  const kind = ['add', 'color', 'count', 'shape'][Math.abs(index) % 4];
   if (kind === 'add') {
     const a = 1 + Math.floor(rnd() * 5);
     const b = 1 + Math.floor(rnd() * 4);
