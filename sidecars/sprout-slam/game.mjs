@@ -198,6 +198,9 @@ function countIn(hint, next, seconds = 2) {
 function play() {
   const fresh = run.time === 0;
   setPhase('run');
+  // Keys were let go for the question or the pause: a jump shot in the air waits for a new
+  // press and let go, instead of firing by itself.
+  for (const p of run.players) p.shootWas = false;
   canvas.focus({ preventScroll: true });
   if (fresh) {
     sfx('bell');
@@ -359,27 +362,24 @@ function readPads() {
     const stick = Math.abs(pad.lx) > .3;
     return {
       x: stick ? pad.lx : (pad.right > .5) - (pad.left > .5),
-      jump: edge('jump'), super: edge('super'), shoot: now.shoot, start: edge('start'),
+      jump: edge('jump'), super: edge('super'), shoot: now.shoot, tap: edge('shoot'), start: edge('start'),
       turbo: pad.lb > .5 || pad.lt > .5 || pad.rt > .5,
     };
   });
 }
 function merge(...inputs) {
-  const out = { x: 0, jump: false, shoot: false, super: false, turbo: false };
+  const out = { x: 0, jump: false, shoot: false, tap: false, super: false, turbo: false };
   for (const input of inputs) {
     if (!input) continue;
     if (Math.abs(input.x) > Math.abs(out.x)) out.x = input.x;
-    for (const b of ['jump', 'shoot', 'super', 'turbo']) out[b] ||= !!input[b];
+    for (const b of ['jump', 'shoot', 'tap', 'super', 'turbo']) out[b] ||= !!input[b];
   }
   return out;
 }
 function readInputs(pads) {
-  const fromKeys = keySets().map((set, i) => ({
-    x: +any(set.right) - +any(set.left), jump: pressed[i].jump, super: pressed[i].super,
-    shoot: any(set.shoot) || pressed[i].shoot, turbo: any(set.turbo),
-  }));
+  const fromKeys = keySets().map(set => ({ x: +any(set.right) - +any(set.left), shoot: any(set.shoot), turbo: any(set.turbo) }));
   const fromTouch = touch.move.active || ['jump', 'shoot', 'super', 'turbo'].some(b => touch.down(b) || touch.tapped(b))
-    ? { x: touch.move.x, jump: touch.tapped('jump'), super: touch.tapped('super'), shoot: touch.down('shoot') || touch.tapped('shoot'), turbo: touch.down('turbo') }
+    ? { x: touch.move.x, jump: touch.tapped('jump'), super: touch.tapped('super'), shoot: touch.down('shoot'), tap: touch.tapped('shoot'), turbo: touch.down('turbo') }
     : null;
   if (!two) return [merge(fromKeys[0], fromTouch, ...pads)];
   // Two controllers: one each. One controller: it is P2's, and P1 plays on the keyboard or by touch.
@@ -410,11 +410,18 @@ function frame(now) {
     if (count <= 0) goAfterCount();
   } else if (phase === 'run') {
     const inputs = readInputs(pads);
+    // Presses from keys, controllers and touch are kept until a step has seen them: on a fast
+    // screen some frames run no step, and a press on one of those frames must still count.
+    inputs.forEach((input, i) => {
+      if (input.jump) pressed[i].jump = true;
+      if (input.super) pressed[i].super = true;
+      if (input.tap) pressed[i].shoot = true;
+    });
     accumulator += dt;
     while (phase === 'run' && accumulator >= 1 / 120) {
-      const events = step(run, 1 / 120, inputs);
+      const now = inputs.map((input, i) => ({ ...input, jump: !!pressed[i].jump, super: !!pressed[i].super, shoot: input.shoot || !!pressed[i].shoot }));
+      const events = step(run, 1 / 120, now);
       // Each press counts once.
-      for (const input of inputs) input.jump = input.super = false;
       for (const p of pressed) p.jump = p.super = p.shoot = false;
       accumulator -= 1 / 120;
       for (const e of events) {

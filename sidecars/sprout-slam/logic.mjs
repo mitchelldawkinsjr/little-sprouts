@@ -361,7 +361,8 @@ function control(run, who, input, dt, events) {
   if (x && !p.shot) p.face = Math.sign(x);
   if (stunned) return;
 
-  if (input.jump && p.ground) {
+  // Jump and Shoot pressed together with the ball: Shoot wins, so it is a jump shot or a dunk.
+  if (input.jump && p.ground && !(hasBall && pressed)) {
     p.vy = p.turboOn ? TURBO_JUMP : JUMP;
     p.ground = false;
     if (p.turboOn && p.bloom <= 0) p.turbo = Math.max(0, p.turbo - .12);
@@ -403,6 +404,7 @@ function move(run, who, dt, events) {
   for (const k of ['stun', 'safe', 'swipe', 'stealCool', 'dash', 'dashCool']) p[k] = Math.max(0, p[k] - dt);
   if (p.bloom > 0 && (p.bloom -= dt) <= 0) {
     p.bloom = 0;
+    p.streak = 0; // three more in a row to bloom again
     events.push({ type: 'wilt', who });
   }
   if (p.hang > 0) return;
@@ -543,7 +545,8 @@ export function step(run, dt, inputs = []) {
   run.time += dt;
   if (run.freeze > 0) {
     run.freeze -= dt;
-    for (const p of run.players) p.shootWas = false;
+    // A Shoot still held from before the pause is not a new press when play starts.
+    run.players.forEach((p, i) => { p.shootWas = !!(i === 0 || run.two ? inputs[i]?.shoot : false); });
     return events;
   }
   const all = [inputs[0] || {}, run.two ? inputs[1] || {} : botInput(run, 1, dt)];
@@ -563,8 +566,8 @@ export function step(run, dt, inputs = []) {
   stepSeeds(run, dt, events);
   if (!run.sudden) {
     run.clock = Math.max(0, run.clock - dt);
-    // At zero, a shot already in the air still counts.
-    if (run.clock <= 0 && !run.ball.flight && !run.players.some(p => p.dunk)) {
+    // At zero, a shot already started still counts.
+    if (run.clock <= 0 && !run.ball.flight && !run.players.some(p => p.dunk || p.shot)) {
       if (run.score[0] === run.score[1]) {
         run.sudden = true;
         events.push({ type: 'sudden' });
@@ -582,7 +585,7 @@ export function botInput(run, who, dt) {
   const side = sideOf(who), rim = hoopOf(who), ball = run.ball;
   b.think = (b.think || 0) - dt;
   // In a jump shot: keep holding until the planned release.
-  if (p.shot) { out.shoot = p.shot.t < b.releaseAt; return out; }
+  if (p.shot) { out.shoot = p.shot.t < p.shot.apex + (b.releaseErr ?? 0); return out; }
   if (p.dunk || p.hang > 0) return out;
   let tx = p.x;
   if (ball.owner === who) {
@@ -602,7 +605,7 @@ export function botInput(run, who, dt) {
     const dunkNow = b.plan === 'drive' && distance <= range - .2 && facingHoop(p, who) && p.ground;
     if (p.ground && !b.shootWas && (dunkNow || atSpot || b.hold > 4)) {
       out.shoot = true;
-      if (!dunkNow) b.releaseAt = JUMP / GRAVITY + (R() * 2 - 1) * spec.aimErr;
+      if (!dunkNow) b.releaseErr = (R() * 2 - 1) * spec.aimErr;
       b.plan = null;
       b.hold = 0;
     }

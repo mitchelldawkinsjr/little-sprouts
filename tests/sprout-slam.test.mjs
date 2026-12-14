@@ -245,3 +245,48 @@ test('the page has its buttons, and every module it loads is there', () => {
     if (!/^(name|score|turbo|super|badge|card)$/.test(id)) assert.match(html, new RegExp('id="' + id + '"'), id);
   }
 });
+
+test('Jump and Shoot pressed together with the ball make a jump shot, not a wasted one', () => {
+  const run = court();
+  park(run.players[0], HOOP_X - 4);
+  park(run.players[1], -6, -1);
+  const events = play(run, 2, i => ({ shoot: true, jump: i === 0 }));
+  assert.ok(events.some(e => e.type === 'rise'));
+  assert.ok(!events.some(e => e.type === 'shoot'));
+  assert.ok(run.players[0].shot);
+});
+
+test('a jump shot started before the buzzer still counts', () => {
+  const run = makeRun(1, false, true, 3, .05);
+  run.freeze = 0;
+  park(run.players[0], HOOP_X - 4);
+  park(run.players[1], -6, -1);
+  const events = play(run, 400, held(0, 2));
+  const shot = events.findIndex(e => e.type === 'shoot');
+  const end = events.findIndex(e => e.type === 'final' || e.type === 'sudden');
+  assert.ok(shot >= 0 && end > shot, 'the shot goes before the game ends');
+});
+
+test('after a bloom wilts by time, three more in a row bloom again', () => {
+  const run = court();
+  const basket = () => {
+    run.freeze = 0;
+    run.dead = 0;
+    run.ball.owner = 0;
+    run.ball.flight = null;
+    run.ball.dead = false;
+    park(run.players[0], HOOP_X - 1.2);
+    park(run.players[1], -6, -1);
+    return play(run, 240, held(0, 2));
+  };
+  for (let n = 0; n < STREAK; n++) basket();
+  assert.ok(run.players[0].bloom > 0);
+  run.players[0].bloom = .01;
+  run.freeze = 0;
+  run.dead = 0;
+  play(run, 2);
+  assert.equal(run.players[0].bloom, 0);
+  const again = [];
+  for (let n = 0; n < STREAK; n++) again.push(...basket());
+  assert.ok(again.some(e => e.type === 'bloom' && e.who === 0));
+});
