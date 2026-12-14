@@ -5,8 +5,11 @@ import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs
 import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
 import { garageChoice, saveGarageChoice } from '../sketchbook/garage.mjs';
-import { DRAW, MATCH_SECONDS, MODES, VEHICLES, afterGoal, botInput, difficulty, go, makeMatch, step, superKick } from './logic.mjs?v=2';
+import { BALL, DRAW, MATCH_SECONDS, MODES, VEHICLES, afterGoal, botInput, difficulty, go, makeMatch, step, superKick } from './logic.mjs?v=2';
 import { COLORS, makeView } from './view.mjs?v=2';
+import {
+  carId, makeBallFriends, mirrorSnapshot, packBallSnapshot, readBallInput, readBallOver, readBallSnapshot, readBallStart, roomCode,
+} from './friends.mjs?v=1';
 
 const $ = id => document.getElementById(id);
 // With no learner question from Little Sprouts (Arcade, this page on its own),
@@ -26,6 +29,13 @@ let kinds = ['fox', 'bear'], rivalName = 'Bear';
 // The car comes from the Sketchpad Mega Ramp garage, and the pick is shared with that game.
 const store = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
 let myCar = garageChoice(store).id, rivalCar = 'sports';
+// Play with a friend: room is the connection's state. In a match the host runs it, and
+// the guest sends its pedals and buttons (friendIn) and draws the host's snapshots.
+const idle = () => ({ throttle: 0, steer: 0, boost: false, jump: false, flip: false });
+let room = {}, friendMatch = false, friendKind = 'bear', friendCar = 'sports', remoteInput = idle(), friendIn = idle();
+let pausedFrom = () => {}, lastPublish = -Infinity, lastInput = -Infinity, lastSnap = -Infinity, publishTimer, hostEvents = [];
+const invitedRoom = roomCode(new URLSearchParams(location.search).get('room'));
+const guest = () => friendMatch && !room.host;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const view = makeView($('stage'), { reduced });
 if (!view) {
@@ -50,10 +60,10 @@ const modes = [...$('levels').querySelectorAll('button')];
 /** The learner's buddy comes from the saved profile; the rival is the next buddy after it (ADR 0001). */
 function setBuddy() {
   const mine = buddyKind();
-  const rival = BUDDIES[(BUDDIES.indexOf(mine) + 1) % BUDDIES.length] || 'bear';
+  const rival = friendMatch ? friendKind : BUDDIES[(BUDDIES.indexOf(mine) + 1) % BUDDIES.length] || 'bear';
   kinds = [mine, rival];
-  rivalName = rival[0].toUpperCase() + rival.slice(1);
-  view.setLook([myCar, rivalCar], kinds);
+  rivalName = friendMatch ? 'Friend' : rival[0].toUpperCase() + rival.slice(1);
+  view.setLook([myCar, friendMatch ? friendCar : rivalCar], kinds);
 }
 /** The rival drives a different garage car each match. */
 function pickRivalCar() {
@@ -64,7 +74,7 @@ const carButtons = [...$('cars').querySelectorAll('button')];
 function carButtonsState() {
   carButtons.forEach(button => {
     button.setAttribute('aria-pressed', String(button.value === myCar));
-    button.disabled = phase !== 'menu';
+    button.disabled = phase !== 'menu' && phase !== 'friends';
   });
 }
 for (const button of carButtons) button.addEventListener('click', () => {
@@ -72,6 +82,8 @@ for (const button of carButtons) button.addEventListener('click', () => {
   pickRivalCar();
   setBuddy();
   carButtonsState();
+  // A friend in the room sees the new car too.
+  if (room.connected) friend.send('hi', hello());
   sfx('click');
 });
 function freshMatch() {
@@ -117,10 +129,14 @@ function setPhase(next) {
   resetInput();
   const live = phase === 'run' || phase === 'goal';
   canvas.toggleAttribute('data-touch-ignore', !live);
-  $('menu').hidden = !['loading', 'menu', 'pause', 'win'].includes(phase);
+  $('menu').hidden = !['loading', 'menu', 'pause', 'win', 'friends'].includes(phase);
   $('levels').hidden = phase !== 'menu';
-  $('cars').hidden = phase !== 'menu';
-  $('hud').hidden = ['loading', 'menu', 'win'].includes(phase);
+  $('cars').hidden = phase !== 'menu' && phase !== 'friends';
+  // A friend on another device: Arcade only, so questions and stars stay with the learner.
+  $('friend').hidden = learning || phase !== 'menu';
+  $('friend-room').hidden = phase !== 'friends';
+  $('play').hidden = phase === 'friends';
+  $('hud').hidden = ['loading', 'menu', 'win', 'friends'].includes(phase);
   $('pause').disabled = phase !== 'run' && phase !== 'count';
   $('count').hidden = phase !== 'count';
   $('quit').hidden = phase !== 'pause';
@@ -150,6 +166,8 @@ function shout(text, icon = '', color = '#ffd43b') {
 
 const DESCRIPTION = 'Pick your car, then drive into the big ball and push it into the orange goal!';
 function home() {
+  clearTimeout(publishTimer);
+  friendMatch = false;
   pickRivalCar();
   setBuddy();
   freshMatch();
@@ -173,7 +191,12 @@ function start() {
 }
 /** Before each kickoff in learning play, a question: a right answer gives a super kick. */
 async function openKickoff() {
-  if (learning && !match.cars[0].super) {
+  if (friendMatch) {
+    // The friend's screen counts in with this one, from the same kickoff spots.
+    publish();
+    friend.send('next');
+  }
+  if (learning && !friendMatch && !match.cars[0].super) {
     setPhase('question');
     const right = await quiz.ask({ title: '⚽ Kickoff', note: 'Answer right for a super kick: your next hit blasts the ball!' });
     if (phase !== 'question') return;
@@ -199,9 +222,14 @@ function play() {
     shout('GO!', '🚗');
   }
 }
-function pause() {
+function pause(fromRoom = false) {
   if (phase !== 'run' && phase !== 'count') return;
+  // In a friend match the host pauses both screens; the guest asks it to.
+  if (friendMatch && !fromRoom && !room.host) { friend.send('pause-request'); return; }
+  if (friendMatch && !fromRoom && room.host) friend.send('pause');
+  remoteInput = idle();
   const resume = phase === 'count' ? goAfterCount : play;
+  pausedFrom = resume;
   setPhase('pause');
   $('eyebrow').textContent = 'PAUSED';
   $('headline').textContent = 'Pit stop';
@@ -210,11 +238,20 @@ function pause() {
   $('target').hidden = true;
   $('play').textContent = 'Keep playing';
   $('play').disabled = false;
-  $('play').onclick = () => countIn('Back to the match', resume);
+  $('play').onclick = () => {
+    if (!friendMatch) countIn('Back to the match', resume);
+    else if (room.host) {
+      friend.send('resume');
+      countIn('Back to the match', resume);
+    } else friend.send('resume-request');
+  };
   $('play').focus();
 }
 $('pause').onclick = () => pause();
-$('quit').onclick = () => home();
+$('quit').onclick = () => {
+  if (friendMatch) { friend.leave(); friendKind = 'bear'; }
+  home();
+};
 function toggleBallCam() {
   view.ballCam = !view.ballCam;
   $('cam').setAttribute('aria-pressed', String(view.ballCam));
@@ -247,6 +284,8 @@ function scored(e) {
   else notice(mine ? 'You scored!' : rivalName + ' scored. You get the next kickoff.', 2.4);
 }
 function afterScore() {
+  // The guest waits for the host to line up the next kickoff, or to end the match.
+  if (guest()) return;
   afterGoal(match);
   if (match.state === 'over') { matchOver(); return; }
   view.reset();
@@ -254,18 +293,25 @@ function afterScore() {
   openKickoff();
 }
 function matchOver() {
+  clearTimeout(publishTimer);
+  if (friendMatch && room.host) {
+    publish();
+    friend.send('over', { winner: match.winner, score: match.score.slice() });
+  }
   setPhase('win');
   const [a, b] = match.score;
   $('eyebrow').textContent = 'BOOST BALL · ' + a + ' TO ' + b;
   $('headline').textContent = match.winner === 0 ? 'You win!' : match.winner === DRAW ? 'A draw!' : rivalName + ' wins this time';
   $('description').textContent = match.winner === 0 ? 'You scored ' + a + (a === 1 ? ' goal.' : ' goals.') + ' Great driving!'
-    : match.winner === DRAW ? 'Nobody scored in overtime. Good game!' : 'You scored ' + a + '. Try again, or pick an easier stage.';
+    : match.winner === DRAW ? 'Nobody scored in overtime. Good game!'
+      : friendMatch ? 'You scored ' + a + '. Ask for a rematch!' : 'You scored ' + a + '. Try again, or pick an easier stage.';
   $('target').hidden = true;
   $('how').hidden = true;
-  $('play').textContent = learning ? 'See my stars' : 'Play again';
+  $('play').textContent = learning && !friendMatch ? 'See my stars' : 'Play again';
   $('play').disabled = false;
   $('play').onclick = () => {
-    if (learning) { $('play').disabled = true; quiz.finish(a + ' to ' + b); }
+    if (learning && !friendMatch) { $('play').disabled = true; quiz.finish(a + ' to ' + b); }
+    else if (friendMatch) friendPanel();
     else home();
   };
   $('play').focus();
@@ -349,6 +395,53 @@ const SOUNDS = {
   overtime: () => 'bell',
 };
 
+/** What a player sees and hears when something happens in the match (both screens in a friend match). */
+function happened(e) {
+  const sound = SOUNDS[e.type]?.(e);
+  if (sound) sfx(sound);
+  view.effect(e, match);
+  if (e.type === 'goal') scored(e);
+  else if (e.type === 'overtime') { shout('OVERTIME', '⏱️', '#ffd43b'); notice('Tie game! The next goal wins.', 2.6); }
+  else if (e.type === 'end' && phase === 'run') { setPhase('goal'); wait = 1.6; shout((e.winner ?? match.winner) === 0 ? 'YOU WIN!' : 'TIME!', '🏁'); }
+  else if (e.type === 'hit' && e.super && e.who === 0) shout('SUPER KICK!', '⭐', '#ffd43b');
+}
+/** The host sends the match to the friend's screen, at most every 45 ms (the room drops faster ones). */
+function publish() {
+  clearTimeout(publishTimer);
+  if (!friendMatch || !room.host) return;
+  const wait = 45 - (performance.now() - lastPublish);
+  if (wait > 0) { publishTimer = setTimeout(publish, wait); return; }
+  friend.send('snap', packBallSnapshot(match, hostEvents));
+  hostEvents = [];
+  lastPublish = performance.now();
+}
+/** The guest's pedals and buttons: presses add up until the next message so none is lost. */
+function sendFriendInput(input, now) {
+  friendIn.throttle = input.throttle;
+  friendIn.steer = input.steer;
+  friendIn.boost = !!input.boost;
+  friendIn.jump ||= !!input.jump;
+  friendIn.flip ||= !!input.flip;
+  pressed.jump = pressed.flip = false;
+  if (now - lastInput < 50) return;
+  friend.send('input', { ...friendIn });
+  lastInput = now;
+  friendIn.jump = friendIn.flip = false;
+}
+/** Between the host's snapshots, the guest's screen carries everything on along its speed. */
+function coast(dt) {
+  if (performance.now() - lastSnap > 200) return;
+  for (const thing of [match.ball, ...match.cars]) {
+    thing.x += thing.vx * dt;
+    thing.z += thing.vz * dt;
+    thing.y += thing.vy * dt;
+  }
+  match.ball.vy -= BALL.gravity * dt;
+  match.ball.y = Math.max(BALL.r, match.ball.y);
+  for (const car of match.cars) car.y = Math.max(0, car.y);
+  match.time += dt;
+}
+
 let last = performance.now(), accumulator = 0;
 const STEP = 1 / 120;
 function frame(now) {
@@ -365,27 +458,32 @@ function frame(now) {
   steerShown = 0;
   if (phase === 'count') {
     count -= dt;
-    $('count-digit').textContent = String(Math.max(1, Math.ceil(count)));
+    // A guest waiting for the host's kickoff sees dots, not a long countdown.
+    $('count-digit').textContent = count > 9 ? '…' : String(Math.max(1, Math.ceil(count)));
     if (count <= 0) goAfterCount();
+  } else if ((phase === 'run' || phase === 'goal') && guest()) {
+    // Only the host runs the match. The guest sends its pedals and buttons and draws the snapshots.
+    const input = readInput(pads);
+    steerShown = input.steer;
+    sendFriendInput(input, now);
+    coast(dt);
+    accumulator = 0;
   } else if (phase === 'run' || phase === 'goal') {
     const input = readInput(pads);
     steerShown = input.steer;
     accumulator += dt;
     while ((phase === 'run' || phase === 'goal') && accumulator >= STEP) {
-      const events = step(match, STEP, [input, botInput(match, 1, STEP)]);
+      const rival = friendMatch ? remoteInput : botInput(match, 1, STEP);
+      const events = step(match, STEP, [input, rival]);
       input.jump = input.flip = false;
       pressed.jump = pressed.flip = false;
+      // A friend's press is used once; its pedals stay down until the next message.
+      if (friendMatch) remoteInput = { ...remoteInput, jump: false, flip: false };
       accumulator -= STEP;
-      for (const e of events) {
-        const sound = SOUNDS[e.type]?.(e);
-        if (sound) sfx(sound);
-        view.effect(e, match);
-        if (e.type === 'goal') scored(e);
-        else if (e.type === 'overtime') { shout('OVERTIME', '⏱️', '#ffd43b'); notice('Tie game! The next goal wins.', 2.6); }
-        else if (e.type === 'end' && phase === 'run') { setPhase('goal'); wait = 1.6; shout(match.winner === 0 ? 'YOU WIN!' : 'TIME!', '🏁'); }
-        else if (e.type === 'hit' && e.super && e.who === 0) shout('SUPER KICK!', '⭐', '#ffd43b');
-      }
+      if (friendMatch) hostEvents.push(...events);
+      for (const e of events) happened(e);
     }
+    if (friendMatch && now - lastPublish >= 50) publish();
     if (phase === 'goal' && (wait -= dt) <= 0) afterScore();
   } else {
     accumulator = 0;
@@ -397,13 +495,162 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Play with a friend, each on their own device, through a room online or on the same Wi-Fi.
+const hello = () => ({ kind: buddyKind(), car: myCar });
+function paintRoom() {
+  const players = room.players || [];
+  const host = !!room.host;
+  const active = !!room.active;
+  const code = room.code || '';
+  const ready = players.length === 2;
+  $('friend-status').textContent = room.status ||
+    (!active ? 'Start a room, or type a room code to join.' :
+      !room.connected ? 'Connecting to the room…' :
+      !ready ? 'Waiting for your friend…' :
+      host ? 'Your friend is here! Start the match when you are ready.' : 'Connected! Waiting for your friend to start.');
+  $('friend-roster').textContent = room.connected
+    ? players.map(p => p.id === room.id ? 'You' : 'Friend').join(' · ') : '';
+  for (const id of ['friend-host', 'friend-wifi-host', 'friend-wifi-join']) $(id).hidden = active;
+  $('friend-code-row').hidden = active;
+  $('friend-start').hidden = !host || !room.connected;
+  $('friend-start').disabled = !ready;
+  $('friend-wifi-add').hidden = !host || room.mode !== 'wifi-host' || ready;
+  $('friend-wifi-add').disabled = !!room.pairing;
+  const invite = new URL('index.html', location.href);
+  invite.searchParams.delete('debug');
+  invite.searchParams.set('room', code);
+  $('friend-invite-row').hidden = !code || !host || ready;
+  $('friend-invite').href = invite.href;
+  $('friend-invite').textContent = invite.href;
+  $('friend-code-show').hidden = !code || !host || ready;
+  $('friend-code-show').textContent = code ? 'Room code: ' + code.toUpperCase() : '';
+}
+function friendPanel() {
+  clearTimeout(publishTimer);
+  friendMatch = false;
+  setBuddy();
+  freshMatch();
+  setPhase('friends');
+  $('eyebrow').textContent = 'LITTLE SPROUTS · FRIEND MATCH';
+  $('headline').textContent = 'Boost ball with a friend';
+  $('description').textContent = 'Pick your car. Each of you drives on your own screen.';
+  $('target').hidden = true;
+  $('how').hidden = true;
+  paintRoom();
+}
+function startFriendRun(settings, host) {
+  friendMatch = true;
+  mode = settings.mode;
+  // Each screen shows its own car as car 0, in blue, driving at the far goal.
+  const [hostCar, guestCar] = settings.cars;
+  myCar = host ? hostCar : guestCar;
+  friendCar = host ? guestCar : hostCar;
+  match = makeMatch({ mode, learning: false, seed: settings.seed, cars: [myCar, friendCar] });
+  view.reset();
+  snapCamera = true;
+  remoteInput = idle();
+  friendIn = idle();
+  hostEvents = [];
+  lastPublish = lastInput = lastSnap = -Infinity;
+  setBuddy();
+  paintHud();
+  if (host) openKickoff();
+  else {
+    setPhase('count');
+    count = 99;
+    goAfterCount = play;
+    $('count-label').textContent = 'Get ready!';
+    $('count-digit').textContent = '…';
+  }
+}
+function useSnapshot(data) {
+  const read = readBallSnapshot(data);
+  if (!read || phase === 'win') return;
+  const state = mirrorSnapshot(read);
+  match.time = state.time;
+  match.clock = state.clock;
+  match.overtime = state.overtime;
+  match.score = state.score;
+  match.state = state.state;
+  Object.assign(match.ball, state.ball);
+  state.cars.forEach((c, i) => Object.assign(match.cars[i], c));
+  lastSnap = performance.now();
+  if (phase === 'run' || phase === 'goal') for (const e of state.events) happened(e);
+}
+const friend = makeBallFriends({
+  hello,
+  update(next) { room = next; if (phase === 'friends') paintRoom(); },
+  roster(players) {
+    if (friendMatch && players.length < 2) {
+      friendPanel();
+      $('friend-status').textContent = 'Your friend left. Invite them back to play again.';
+    }
+  },
+  event(data) {
+    if (!data) return;
+    if (data.t === 'hi' && BUDDIES.includes(data.kind)) {
+      friendKind = data.kind;
+      friendCar = carId(data.car) || friendCar;
+      if (!friendMatch) setBuddy();
+    } else if (data.t === 'start' && !room.host) {
+      const settings = readBallStart(data);
+      if (settings && room.players?.length === 2 && ['friends', 'win'].includes(phase)) startFriendRun(settings, false);
+    } else if (data.t === 'input' && room.host && friendMatch) {
+      const input = readBallInput(data);
+      // A press waits for the host's next step even if newer pedals arrive first.
+      if (input) remoteInput = { ...input, jump: input.jump || remoteInput.jump, flip: input.flip || remoteInput.flip };
+    } else if (data.t === 'snap' && guest()) {
+      useSnapshot(data);
+    } else if (data.t === 'next' && guest() && phase !== 'win') {
+      view.reset();
+      snapCamera = true;
+      const first = match.score[0] + match.score[1] === 0 && !match.overtime;
+      countIn(first ? 'Kickoff!' : match.overtime ? 'Next goal wins!' : 'Kickoff', play, first ? 3 : 2);
+    } else if (data.t === 'over' && guest() && phase !== 'win') {
+      const over = readBallOver(data);
+      if (!over) return;
+      match.winner = over.winner === DRAW ? DRAW : 1 - over.winner;
+      match.score = [over.score[1], over.score[0]];
+      match.state = 'over';
+      matchOver();
+    } else if (data.t === 'pause-request' && room.host && friendMatch) pause(true);
+    else if (data.t === 'pause' && guest()) pause(true);
+    else if (data.t === 'resume-request' && room.host && friendMatch && phase === 'pause') $('play').click();
+    else if (data.t === 'resume' && guest() && phase === 'pause') countIn('Back to the match', pausedFrom);
+  },
+  lost() { if (friendMatch || phase === 'friends') friendPanel(); },
+});
+$('friend').onclick = friendPanel;
+$('friend-host').onclick = () => friend.host();
+$('friend-wifi-host').onclick = () => friend.hostWifi();
+$('friend-wifi-join').onclick = () => friend.guestWifi();
+$('friend-wifi-add').onclick = () => friend.add();
+$('friend-join').onclick = () => {
+  const code = roomCode($('friend-code').value.trim().toLowerCase());
+  if (code) friend.join(code);
+  else $('friend-status').textContent = 'Type the four-letter room code from your friend.';
+};
+$('friend-start').onclick = () => {
+  if (!room.host || room.players?.length !== 2) return;
+  const settings = { mode, seed: (Math.random() * 0x100000000) >>> 0, cars: [myCar, friendCar] };
+  friend.send('start', settings);
+  startFriendRun(settings, true);
+};
+$('friend-back').onclick = () => { friend.leave(); friendKind = 'bear'; home(); };
+$('friend-copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('friend-invite').href);
+    $('friend-status').textContent = 'Invite link copied!';
+  } catch { $('friend-status').textContent = 'Copy the invite address shown above.'; }
+};
+
 $('card0').style.setProperty('--player', COLORS[0]);
 $('card1').style.setProperty('--player', COLORS[1]);
 setBuddy();
 setPhase('loading');
 $('play').disabled = true;
 $('cars').hidden = true;
-if (new URLSearchParams(location.search).has('debug')) window.__carBall = { match: () => match, phase: () => phase };
+if (new URLSearchParams(location.search).has('debug')) window.__carBall = { match: () => match, phase: () => phase, room: () => room };
 if (!quiz.live) {
   document.documentElement.setAttribute('data-pad-standalone', '');
   void import('../../lib/pad.js?v=offline4');
@@ -411,5 +658,9 @@ if (!quiz.live) {
 quiz.ready().then(ready => {
   learning = ready;
   home();
+  if (invitedRoom && !learning) {
+    friendPanel();
+    friend.join(invitedRoom);
+  }
 });
 requestAnimationFrame(frame);
