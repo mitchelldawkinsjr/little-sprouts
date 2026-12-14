@@ -186,6 +186,23 @@ body:has(.playtop) .speaker,body:has(.playtop) #reveal,body:has(.playtop) #raceS
 body:has(.playtop) .speaker{padding:8px 16px}
 body:has(.playtop) .feedback{margin:6px 0}
 body:has(.playtop) #arcade,body:has(.playtop) .camstage{flex:1;min-height:0;width:100%;align-self:stretch;display:flex;flex-direction:column}
+/* Moon shot fills the play area like the newer games; the court scales its drawing to fit. */
+body:has(.playtop) #arcade .lj{flex:1;height:auto;max-width:none;width:100%}
+body:has(.playtop) #arcade .lj-stage{flex:1;height:auto;max-height:62vw;min-height:240px}
+/* Moon shot start card: two big picture buttons and the best score. */
+#moonReady{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+.moon-ready{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%}
+.moon-picks{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;width:100%}
+.moon-pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:min(42vw,220px);aspect-ratio:1;border-radius:28px;border:3px solid #dce1d6;background:#fff;color:inherit;font:inherit;cursor:pointer;box-shadow:0 6px 0 #dce1d6;transition:transform .12s}
+.moon-pick:active{transform:translateY(4px);box-shadow:0 2px 0 #dce1d6}
+.moon-pick .moon-pic{font-size:clamp(48px,11vw,76px);line-height:1}
+.moon-pick b{font-size:clamp(22px,5vw,32px);line-height:1.1}
+.moon-pick span:last-child{font-size:15px;color:var(--muted)}
+.moon-go{background:#ffb347;border-color:#e8892a;box-shadow:0 6px 0 #c96f18;color:#3b1d00}
+.moon-go:active{box-shadow:0 2px 0 #c96f18}
+.moon-go span:last-child{color:#5a2e00;font-weight:700}
+.moon-best{margin:0;font-size:18px}
+@media(prefers-reduced-motion:reduce){.moon-pick{transition:none}}
 /* Play chrome: compact actions, focus mode, fullscreen */
 .playtop{gap:8px;flex-wrap:nowrap;min-width:0}
 .playtop #back{flex:0 0 auto;white-space:nowrap}
