@@ -4,7 +4,7 @@
 // Friend matches are Arcade: no questions, stars, or super kicks.
 import { GROUP, roomCode } from '../../lib/group-room.mjs?v=ball-friends1';
 import { relayGroup, localHost, localGuest } from '../../lib/group-transport.mjs?v=ball-friends1';
-import { CAR, DRAW, MATCH_SECONDS, OVERTIME_CAP, VEHICLES } from './logic.mjs?v=2';
+import { CAR, DEMO, DRAW, MATCH_SECONDS, OVERTIME_CAP, VEHICLES } from './logic.mjs?v=3';
 
 export { roomCode };
 export const GAME = 'car-ball';
@@ -24,7 +24,7 @@ const CAR_FIELDS = [
   ['x', -SPOT, SPOT], ['y', -2, 20], ['z', -SPOT, SPOT], ['yaw', -4, 4],
   ['vx', -SPEED, SPEED], ['vy', -SPEED, SPEED], ['vz', -SPEED, SPEED],
   ['ground', 0, 1], ['boosting', 0, 1], ['flip', 0, CAR.flipTime], ['flipF', -1, 1], ['flipR', -1, 1],
-  ['tumble', 0, 5], ['tumbleTime', 0, 5],
+  ['tumble', 0, 5], ['tumbleTime', 0, 5], ['demo', 0, DEMO.respawn],
 ];
 const BALL_FIELDS = [['x', -SPOT, SPOT], ['y', -2, 20], ['z', -SPOT, SPOT], ['vx', -SPEED, SPEED], ['vy', -SPEED, SPEED], ['vz', -SPEED, SPEED]];
 const BOOLS = new Set(['ground', 'boosting']);
@@ -40,6 +40,8 @@ const EVENTS = {
   goal: ['team', 'own'],
   overtime: [],
   end: ['winner'],
+  demo: ['who', 'by', 'x', 'y', 'z'],
+  respawn: ['who'],
 };
 const EVENT_IDS = Object.keys(EVENTS);
 const EVENT_BOOLS = new Set(['flip', 'own', 'hard']);
@@ -50,7 +52,7 @@ function packValue(key, value) {
   return value;
 }
 function readValue(key, n) {
-  if (key === 'who' || key === 'team') return flag(n) ? n : undefined;
+  if (key === 'who' || key === 'by' || key === 'team') return flag(n) ? n : undefined;
   if (key === 'winner') return n === 0 || n === 1 || n === DRAW ? n : undefined;
   if (EVENT_BOOLS.has(key)) return flag(n) ? !!n : undefined;
   if (key === 'strength') return finite(n, 0, 1) ? n : undefined;
@@ -66,7 +68,7 @@ export function packEvents(events) {
     rows.push([EVENT_IDS.indexOf(e.type), ...keys.map(k => packValue(k, e[k]))]);
   }
   // A goal or the final whistle must never be the one left out.
-  const key = rows.filter(r => ['goal', 'end', 'overtime'].includes(EVENT_IDS[r[0]]));
+  const key = rows.filter(r => ['goal', 'end', 'overtime', 'demo', 'respawn'].includes(EVENT_IDS[r[0]]));
   const rest = rows.filter(r => !key.includes(r));
   return [...rest.slice(-(MAX_EVENTS - key.length)), ...key].slice(-MAX_EVENTS);
 }
@@ -178,6 +180,7 @@ export function mirrorSnapshot(state) {
 export function mirrorEvent(e) {
   const out = { ...e };
   if ('who' in out) out.who = 1 - out.who;
+  if ('by' in out) out.by = 1 - out.by;
   if ('team' in out) out.team = 1 - out.team;
   if ('winner' in out && out.winner !== DRAW) out.winner = 1 - out.winner;
   if ('x' in out) out.x = -out.x;

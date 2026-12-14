@@ -8,11 +8,11 @@ import { CONTROLS, KEYS } from './controls.mjs?v=1';
 import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
 import { garageChoice, saveGarageChoice } from '../sketchbook/garage.mjs';
-import { BALL, DRAW, MATCH_SECONDS, MODES, VEHICLES, afterGoal, botInput, difficulty, go, makeMatch, step, superKick } from './logic.mjs?v=2';
-import { COLORS, makeView } from './view.mjs?v=2';
+import { BALL, DRAW, MATCH_SECONDS, MODES, VEHICLES, afterGoal, botInput, difficulty, go, makeMatch, step, superKick } from './logic.mjs?v=3';
+import { COLORS, makeView } from './view.mjs?v=3';
 import {
   carId, makeBallFriends, mirrorSnapshot, packBallSnapshot, readBallInput, readBallOver, readBallSnapshot, readBallStart, roomCode,
-} from './friends.mjs?v=1';
+} from './friends.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 // With no learner question from Little Sprouts (Arcade, this page on its own),
@@ -401,6 +401,8 @@ const SOUNDS = {
   bounce: e => (e.strength > .4 ? 'bump' : null),
   bump: () => 'bump',
   overtime: () => 'bell',
+  demo: () => 'boom',
+  respawn: () => 'pop',
 };
 
 /** What a player sees and hears when something happens in the match (both screens in a friend match). */
@@ -412,6 +414,11 @@ function happened(e) {
   else if (e.type === 'overtime') { shout('OVERTIME', '⏱️', '#ffd43b'); notice('Tie game! The next goal wins.', 2.6); }
   else if (e.type === 'end' && phase === 'run') { setPhase('goal'); wait = 1.6; shout((e.winner ?? match.winner) === 0 ? 'YOU WIN!' : 'TIME!', '🏁'); }
   else if (e.type === 'hit' && e.super && e.who === 0) shout('SUPER KICK!', '⭐', '#ffd43b');
+  // A full-speed boosted crash blows the other car up; it comes back on its own side.
+  else if (e.type === 'demo') {
+    shout(e.who === 0 ? 'KABOOM!' : 'BOOM!', '💥', '#ff8a3d');
+    if (e.who === 0) notice('Your car blew up! It comes back in a moment.', 2);
+  } else if (e.type === 'respawn' && e.who === 0) { snapCamera = true; notice(''); }
 }
 /** The host sends the match to the friend's screen, at most every 45 ms (the room drops faster ones). */
 function publish() {
