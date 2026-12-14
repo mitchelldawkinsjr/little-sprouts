@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#2f5d34">
   <title>Garden brawl · Little Sprouts</title>
   <link rel="stylesheet" href="/lib/game-touch.css?v=1">
-  <link rel="stylesheet" href="./brawl.css?v=1">
+  <link rel="stylesheet" href="./brawl.css?v=2">
 </head>
 <body data-game-touch-canvas>
   <main aria-label="Garden brawl">
@@ -36,26 +36,39 @@
       </div>
     </header>
     <p id="notice" role="status" hidden></p>
+    <p id="shout" aria-live="polite" hidden><span class="icon"></span><span class="text"></span></p>
     <section id="menu" aria-labelledby="headline" data-pad-menu data-touch-ignore>
       <div class="card">
         <p id="eyebrow">LITTLE SPROUTS · BOP &amp; BOUNCE</p>
         <h1 id="headline">Garden brawl</h1>
-        <p id="description">Bop the other buddy off the floating stump. The more bonks a buddy has, the farther it flies. Grab falling gifts for power-ups.</p>
+        <p id="description">Bop the other buddy off the stump!</p>
         <p id="target"></p>
         <div class="actions">
           <button id="play" class="primary" type="button" disabled>Loading…</button>
           <button id="two" type="button" hidden>Two players</button>
           <button id="quit" type="button" hidden>Leave brawl</button>
         </div>
-        <div id="how">
-          <p id="help-keys">Arrows or WASD to move, Up or Space to jump, J to bop, K for a special move, L to dodge. Hold a direction while you bop for a different move. Two players: P1 uses WASD to move and jump, F bop, G special, H dodge; P2 uses the arrows, Period to bop, Slash for special, Comma to dodge. Controllers: stick moves, A jumps, X bops, RB special, LB dodge, Start pauses.</p>
-          <p id="help-touch" hidden>Slide a thumb on the left to move. Tap ⬆️ to jump, 💥 to bop, ⭐ for a special move, and 💨 to dodge. Hold up or down on the stick while you tap for a different move.</p>
-          <p>Each buddy has two lives a round. Win two rounds to win the brawl. Falling gifts hold power-ups: 🍄 big, ⚡ speed, 🫧 a bubble that blocks one bop, 🌟 star power, 🪶 extra jumps, and 🍯 honey that heals. Answer a question right to open one.</p>
+        <div id="how" data-device="keys">
+          <ul class="moves" aria-label="Buttons">
+            <li><span class="big" aria-hidden="true">🏃</span><b>Move</b><span class="chips"><kbd class="k">← →</kbd><kbd class="t">Slide</kbd><kbd class="p">Stick</kbd></span></li>
+            <li><span class="big" aria-hidden="true">⬆️</span><b>Jump</b><small>3 times!</small><span class="chips"><kbd class="k">Space</kbd><kbd class="t">⬆️</kbd><kbd class="p">A</kbd></span></li>
+            <li><span class="big" aria-hidden="true">💥</span><b>Bop</b><span class="chips"><kbd class="k">J</kbd><kbd class="t">💥</kbd><kbd class="p">X</kbd></span></li>
+            <li><span class="big" aria-hidden="true">⭐</span><b>Super move</b><span class="chips"><kbd class="k">K</kbd><kbd class="t">⭐</kbd><kbd class="p">RB</kbd></span></li>
+            <li><span class="big" aria-hidden="true">🛡️</span><b>Shield</b><small>hold</small><span class="chips"><kbd class="k">I</kbd><kbd class="t">🛡️</kbd><kbd class="p">LT</kbd></span></li>
+            <li><span class="big" aria-hidden="true">💨</span><b>Dodge</b><span class="chips"><kbd class="k">L</kbd><kbd class="t">💨</kbd><kbd class="p">LB</kbd></span></li>
+          </ul>
+          <p class="gifts">🎁 Grab gifts for power-ups! 🍄 ⚡ 🫧 🌟 🪶 🍯 🌶️ 🧊 🌪️ 💚</p>
+          <details>
+            <summary>More help</summary>
+            <p>Hold up or down while you bop or use a super move to do a different one. A super move with no direction throws a seed. Fall short of the stump? Hold toward it and you grab the edge.</p>
+            <p>Each buddy has two lives a round. Win two rounds to win the brawl. Answer a question right to open a gift.</p>
+            <p id="help-two">Two players on one keyboard: P1 moves with WASD, F bop, G super move, R shield, H dodge. P2 moves with the arrows, Period bop, Slash super move, M shield, Comma dodge.</p>
+          </details>
         </div>
       </div>
     </section>
     <div id="count" hidden><strong id="count-digit"></strong><span id="count-label" role="status"></span></div>
   </main>
-  <script type="module" src="./game.mjs?v=1"></script>
+  <script type="module" src="./game.mjs?v=2"></script>
 </body>
 </html>
