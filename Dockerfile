@@ -39,6 +39,7 @@ COPY sidecars/ink-trail /usr/share/nginx/html/sidecars/ink-trail
 COPY sidecars/moon-swing /usr/share/nginx/html/sidecars/moon-swing
 COPY sidecars/garden-tag /usr/share/nginx/html/sidecars/garden-tag
 COPY sidecars/garden-brawl /usr/share/nginx/html/sidecars/garden-brawl
+COPY sidecars/car-ball /usr/share/nginx/html/sidecars/car-ball
 COPY sidecars/sprout-slam /usr/share/nginx/html/sidecars/sprout-slam
 COPY sidecars/cabin /usr/share/nginx/html/sidecars/cabin
 COPY sidecars/paint-the-plan /usr/share/nginx/html/sidecars/paint-the-plan
