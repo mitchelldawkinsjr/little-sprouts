@@ -194,9 +194,13 @@ test('Moon shot shootout: the host offers the shootout, keeps the classic round,
   assert.match(mounts, /import\('\.\/moon-shootout\.mjs\?v=/);
   assert.doesNotMatch(mounts + round, /from '\.\/moon-shootout\.mjs/);
   assert.match(bundle, /\/app\/moon-shootout\.mjs/);
+  // The court loads on demand too, for the classic round and the shootout alike.
+  assert.match(mounts, /import\('\.\.\/games\/lunar\.js\?v=/);
+  assert.doesNotMatch(mounts, /from '\.\.\/games\/lunar\.js/);
+  assert.match(bundle, /\/games\/lunar\.js/);
   // It takes the app's own court and helpers, so no second copy of them loads.
   assert.doesNotMatch(host, /from '\.\.\/(games\/lunar\.js|logic\.mjs)|from '\.\/runtime/);
-  assert.match(mounts, /m\.use\(\{ applyRound, mountLunar, esc \}\)/);
+  assert.match(mounts, /m\.use\(\{ applyRound, mountLunar: court\.mountLunar, esc \}\)/);
 });
 
 test('Moon shot shootout: same seed, same spots', () => {

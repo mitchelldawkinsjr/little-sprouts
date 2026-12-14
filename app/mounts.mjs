@@ -45,7 +45,6 @@ import {
 import { canSpeak } from '../lib/speech.js?v=offline4';
 import { makePlayFullscreen } from '../lib/play-fullscreen.mjs';
 import { mountCatch, mountLanes, mountRace, mountRocket, pokeRocket, stopArcade } from '../games/arcade.js?v=gear2-sfx1-h1';
-import { mountLunar } from '../games/lunar.js?v=moon-shoot1';
 import { mountHoop, stopHoop } from '../games/hoop.js?v=hoop-trio-r2-sfx1';
 import { lightMarkSlots, mountLight, stopLight } from '../games/light.js?v=light-pace-icons-sfx1';
 import { mountHook, stopHook } from '../games/hook.js?v=ask-first2-r2-sfx1';
@@ -393,10 +392,17 @@ export function registerMounts(rt) {
   function shelfPanel(available, openId, nextId) {
     return shelfPanelHtml(available, openId, nextId, gameCard, rt.homeSort || 'featured');
   }
-  // The Moon shot shootout lives in its own file (app/moon-shootout.mjs), loaded the first time it is
-  // needed so the app bundle stays inside its size budget. It is part of the offline pack like every app file.
+  // Moon shot's court (games/lunar.js) and its shootout (app/moon-shootout.mjs) load the first time they
+  // are needed, like Garden chase's 3D view, so the app bundle stays inside its size budget. Both are in
+  // the offline pack like every game file.
+  function loadCourt() {
+    rt.courtMod ??= import('../games/lunar.js?v=moon-shoot1');
+    rt.courtMod.catch(() => { rt.courtMod = null; });
+    return rt.courtMod;
+  }
   function loadMoon() {
-    rt.moonMod ??= import('./moon-shootout.mjs?v=shoot1').then(m => { m.use({ applyRound, mountLunar, esc }); return m; });
+    rt.moonMod ??= Promise.all([import('./moon-shootout.mjs?v=shoot1'), loadCourt()])
+      .then(([m, court]) => { m.use({ applyRound, mountLunar: court.mountLunar, esc }); return m; });
     rt.moonMod.catch(() => { rt.moonMod = null; });
     return rt.moonMod;
   }
@@ -2729,72 +2735,83 @@ export function registerMounts(rt) {
         m.wireMoonReady(rt, g);
       }, () => moonFailed(g));
     } else if (lunar && g.shootout) {
+      const spot = $('#arcade');
       loadMoon().then(m => {
-        if (rt.game !== g || g.finished) return;
+        if (rt.game !== g || g.finished || !spot?.isConnected) return;
         m.startMoonShootout(rt, g);
         if ($('#moonDone')) $('#moonDone').onclick = () => m.finishMoonShootout(rt, g, { stopped: true });
       }, () => moonFailed(g));
     } else if (lunar) {
-      rt.lunarCourt = mountLunar($('#arcade'), {
-        body: g.world,
-        aim: true,
-        learn: false,
-        picker: false,
-        dial: false,
-        hud: true,
-        motion: g.level >= 3 ? 'trick' : g.level >= 2 ? 'sway' : 'still',
-        reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
-        sound: rt.data.sound,
-        reset: false,
-        aimToggle: false,
-        keys: false,
-        locked: !g.freePlay,
-        lockedHint: 'Answer first',
-        stats: { score: g.points, shots: g.shots, streak: g.streak },
-        onLocked() {
-          if (rt.game !== g || g.done || g.armed) return;
-          const feedback = $('#feedback');
-          if (!feedback || feedback.textContent === 'Answer first, then shoot.') return;
-          feedback.textContent = 'Answer first, then shoot.';
-          rt.say('Answer first, then shoot.');
-        },
-        onSwish(info) {
-          if (rt.game !== g || g.done || (!g.freePlay && !g.armed)) return;
-          g.points = info?.score || 0;
-          g.shots = info?.shots || 0;
-          g.streak = info?.streak || 1;
-          if (g.freePlay) {
+      const spot = $('#arcade');
+      loadCourt().then(({ mountLunar }) => {
+        if (rt.game !== g || !spot?.isConnected) return;
+        rt.lunarCourt?.destroy();
+        rt.lunarCourt = mountLunar(spot, {
+          body: g.world,
+          aim: true,
+          learn: false,
+          picker: false,
+          dial: false,
+          hud: true,
+          motion: g.level >= 3 ? 'trick' : g.level >= 2 ? 'sway' : 'still',
+          reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+          sound: rt.data.sound,
+          reset: false,
+          aimToggle: false,
+          keys: false,
+          // An answer given while the court was still loading has already unlocked the shot.
+          locked: !g.freePlay && !g.armed,
+          lockedHint: 'Answer first',
+          stats: { score: g.points, shots: g.shots, streak: g.streak },
+          onLocked() {
+            if (rt.game !== g || g.done || g.armed) return;
             const feedback = $('#feedback');
-            const line = g.streak >= 3 ? `Swish! ${g.streak} in a row.` : 'Swish!';
-            if (feedback) feedback.textContent = line;
-            return;
-          }
-          rt.answer(true);
-        },
-        onBrick(info) {
-          if (rt.game !== g || g.done || (!g.freePlay && !g.armed)) return;
-          if (g.freePlay) {
+            if (!feedback || feedback.textContent === 'Answer first, then shoot.') return;
+            feedback.textContent = 'Answer first, then shoot.';
+            rt.say('Answer first, then shoot.');
+          },
+          onSwish(info) {
+            if (rt.game !== g || g.done || (!g.freePlay && !g.armed)) return;
+            g.points = info?.score || 0;
+            g.shots = info?.shots || 0;
+            g.streak = info?.streak || 1;
+            if (g.freePlay) {
+              const feedback = $('#feedback');
+              const line = g.streak >= 3 ? `Swish! ${g.streak} in a row.` : 'Swish!';
+              if (feedback) feedback.textContent = line;
+              return;
+            }
+            rt.answer(true);
+          },
+          onBrick(info) {
+            if (rt.game !== g || g.done || (!g.freePlay && !g.armed)) return;
+            if (g.freePlay) {
+              g.points = info?.score || 0;
+              g.shots = info?.shots || 0;
+              g.streak = 0;
+              const feedback = $('#feedback');
+              if (feedback) feedback.textContent = 'Missed the hoop.';
+              return;
+            }
+            g.armed = false;
+            g.missed = true;
             g.points = info?.score || 0;
             g.shots = info?.shots || 0;
             g.streak = 0;
+            rt.lunarCourt?.lock();
+            document.querySelectorAll('.choice').forEach(el => {
+              el.classList.remove('correct');
+              if (!el.classList.contains('wrong')) el.disabled = false;
+            });
             const feedback = $('#feedback');
-            if (feedback) feedback.textContent = 'Missed the hoop.';
-            return;
+            if (feedback) feedback.textContent = 'Missed the hoop. Answer again for another shot.';
+            rt.say('Answer again for another shot.');
           }
-          g.armed = false;
-          g.missed = true;
-          g.points = info?.score || 0;
-          g.shots = info?.shots || 0;
-          g.streak = 0;
-          rt.lunarCourt?.lock();
-          document.querySelectorAll('.choice').forEach(el => {
-            el.classList.remove('correct');
-            if (!el.classList.contains('wrong')) el.disabled = false;
-          });
-          const feedback = $('#feedback');
-          if (feedback) feedback.textContent = 'Missed the hoop. Answer again for another shot.';
-          rt.say('Answer again for another shot.');
-        }
+        });
+      }, () => {
+        if (rt.game !== g) return;
+        const feedback = $('#feedback');
+        if (feedback) feedback.textContent = 'The court did not load. Go back and open Moon shot again.';
       });
     }
     if (hoop) {
