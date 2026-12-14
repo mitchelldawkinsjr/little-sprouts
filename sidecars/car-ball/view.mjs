@@ -2,7 +2,8 @@ import * as THREE from '../../vendor/three/build/three.module.js?v=r187';
 import { makeBuddy } from '../../lib/buddy3d.mjs?v=gear2';
 import { applyRendererTier, isPerformanceTier, rendererOptions, resolveAutoQuality } from '../../lib/device-tier.mjs?v=low-end1';
 import { makeGarageBody, makeGarageWheelFace } from '../sketchbook/garage-models.mjs?v=sculpted1';
-import { BALL, CAR, FIELD } from './logic.mjs?v=1';
+import { garageVehicle } from '../sketchbook/garage.mjs';
+import { BALL, CAR, FIELD } from './logic.mjs?v=2';
 
 /** Team colors: the learner is blue, the rival is orange. Each goal is the color of the team that guards it. */
 export const COLORS = ['#2f7fe0', '#f08a2c'];
@@ -12,9 +13,26 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lite = () => (window.SproutsLite?.level || 0) > 0;
 const { halfW, halfL, wallH, goalHalfW, goalH, goalD, corner, post } = FIELD;
 
-// The car body sits with its wheels on the ground: the garage bodies put the axle line at y -0.36.
-const RIDE = 0.7, TIRE = 0.34;
-const WHEELS = [[-.7, -.787], [.7, -.787], [-.7, .864], [.7, .864]];
+// Each garage body has its axles at z -0.787 and 0.864 and its wheel centre at
+// y = 0.0766 - 0.35 * suspension (as in Sketchpad Mega Ramp). The body rides high enough
+// that the tires sit on the ground. Closed cars get see-through glass and a buddy in the seat.
+const AXLES = [-.787, .864];
+const SHAPES = {
+  buggy: { tire: .34, x: .7, seat: [-.19, .02, -.2], scale: .55 },
+  sedan: { tire: .32, x: .58, seat: [-.18, .1, -.25], scale: .44 },
+  suv: { tire: .32, x: .62, seat: [-.2, .2, -.35], scale: .46 },
+  coupe: { tire: .32, x: .61, seat: [-.18, .08, -.25], scale: .42 },
+  wedge: { tire: .32, x: .63, seat: [-.18, .07, -.2], scale: .4 },
+  muscle: { tire: .32, x: .63, seat: [-.18, .1, -.4], scale: .44 },
+};
+export function carLook(id) {
+  const vehicle = garageVehicle(id);
+  const shape = SHAPES[vehicle.shape] || SHAPES.sedan;
+  const wheelY = .076574 - .35 * vehicle.suspension;
+  return { id: vehicle.id, shape: vehicle.shape, tire: shape.tire, ride: shape.tire - wheelY, x: shape.x, seat: shape.seat, scale: shape.scale };
+}
+// The car turns (flips, tumbles) around this point, about the middle of its body.
+const PIVOT = .75;
 
 function canvasTexture(w, h, paint) {
   const c = document.createElement('canvas');
@@ -194,25 +212,6 @@ function buildArena(low) {
   return arena;
 }
 
-function makePadMesh(big) {
-  const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(big ? 1.3 : .8, big ? 1.4 : .9, .1, 20), new THREE.MeshLambertMaterial({ color: '#465a52' }));
-  base.position.y = .05;
-  const glow = new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: .95 });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(big ? 1 : .6, .1, 6, 24), glow);
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = .13;
-  g.add(base, ring);
-  let orb = null;
-  if (big) {
-    orb = new THREE.Mesh(new THREE.SphereGeometry(.55, 16, 12), glow);
-    orb.position.y = 1.1;
-    g.add(orb);
-  }
-  g.userData = { glow, orb, ring };
-  return g;
-}
-
 function blob(radius) {
   const tex = canvasTexture(64, 64, (g, w) => {
     const grad = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
@@ -226,40 +225,60 @@ function blob(radius) {
   return m;
 }
 
-function makeCar(team) {
+function makeCar(team, id) {
+  const look = carLook(id);
   const car = new THREE.Group();
-  const body = makeGarageBody(THREE, 'buggy');
-  const [paint, inset] = body.userData.garageMaterials;
+  // pivot: the car's middle, for flips and tumbles. inner: the car itself, standing on y = 0.
+  const pivot = new THREE.Group();
+  pivot.position.y = PIVOT;
+  pivot.rotation.order = 'YXZ';
+  const inner = new THREE.Group();
+  inner.position.y = -PIVOT;
+  car.add(pivot);
+  pivot.add(inner);
+  const body = makeGarageBody(THREE, look.id);
+  const [paint, inset, glass] = body.userData.garageMaterials;
   paint.color.set(COLORS[team]);
   inset.color.set(COLORS[team]).multiplyScalar(.58);
-  body.position.y = RIDE;
-  car.add(body);
+  // See-through windows, so the buddy at the wheel shows.
+  glass.transparent = true;
+  glass.opacity = .38;
+  glass.depthWrite = false;
+  body.position.y = look.ride;
+  inner.add(body);
   const tire = new THREE.MeshLambertMaterial({ color: '#22262b' });
   const rim = new THREE.MeshLambertMaterial({ color: '#d9e2e8', side: THREE.DoubleSide });
-  const tireGeo = new THREE.CylinderGeometry(TIRE, TIRE, .26, 14);
+  const tireGeo = new THREE.CylinderGeometry(look.tire, look.tire, .26, 14);
   tireGeo.rotateZ(Math.PI / 2);
   const faceGeo = makeGarageWheelFace(THREE);
-  const wheels = WHEELS.map(([x, z]) => {
+  const wheels = [];
+  for (const z of AXLES) for (const x of [-look.x, look.x]) {
     const w = new THREE.Group();
-    w.position.set(x, TIRE, z);
+    w.position.set(x, look.tire, z);
     w.add(new THREE.Mesh(tireGeo, tire));
     const face = new THREE.Mesh(faceGeo, rim);
     face.rotation.y = x > 0 ? Math.PI / 2 : -Math.PI / 2;
     face.position.x = x > 0 ? .135 : -.135;
-    face.scale.setScalar(1.9);
+    face.scale.setScalar(1.9 * look.tire / .34);
     w.add(face);
-    car.add(w);
-    return w;
-  });
+    inner.add(w);
+    wheels.push(w);
+  }
   // Boost: a flame out of the back.
   const flame = new THREE.Mesh(new THREE.ConeGeometry(.32, 1.5, 10, 1, true), new THREE.MeshBasicMaterial({ color: '#ffb347', transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false }));
   flame.rotation.x = -Math.PI / 2;
-  flame.position.set(0, RIDE + .1, -1.95);
+  flame.position.set(0, look.ride + .1, -2.05);
   flame.visible = false;
-  car.add(flame);
+  inner.add(flame);
+  // A super kick waiting: a gold ring that spins around the car.
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(1.9, .09, 6, 32), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: .9, depthWrite: false }));
+  halo.rotation.x = Math.PI / 2;
+  halo.position.y = .25;
+  halo.visible = false;
+  car.add(halo);
   const shadow = blob(1.7);
   shadow.scale.set(1, 1.6, 1);
-  return { group: car, wheels, flame, shadow, body, buddy: null, spin: 0 };
+  return { group: car, pivot, inner, wheels, flame, halo, shadow, body, look, buddy: null, spin: 0 };
 }
 
 export function makeView(host, { reduced = still } = {}) {
@@ -289,9 +308,7 @@ export function makeView(host, { reduced = still } = {}) {
   scene.add(hemi, sun, buildArena(low));
   const camera = new THREE.PerspectiveCamera(62, 1, .1, 260);
 
-  const pads = [];
-  const cars = [makeCar(0), makeCar(1)];
-  for (const c of cars) scene.add(c.group, c.shadow);
+  let cars = [];
   const ball = new THREE.Mesh(new THREE.SphereGeometry(BALL.r, low ? 20 : 32, low ? 14 : 22), new THREE.MeshLambertMaterial({ map: ballTexture() }));
   const ballShadow = blob(BALL.r * 1.2);
   scene.add(ball, ballShadow);
@@ -313,6 +330,22 @@ export function makeView(host, { reduced = still } = {}) {
       confetti.push(m);
     }
   }
+  // The goal blast: a bright ball of light, a ring along the grass, and a shake of the camera.
+  // Reduced motion keeps the light but drops the shake.
+  const blasts = [];
+  let shake = 0;
+  function boom(x, y, z, color) {
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(1, low ? 14 : 24, low ? 10 : 16), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.position.set(x, y, z);
+    const core = new THREE.Mesh(glow.geometry, new THREE.MeshBasicMaterial({ color: '#fff6c8', transparent: true, opacity: 1, depthWrite: false }));
+    core.position.copy(glow.position);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.8, 1.4, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .8, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, .1, z);
+    for (const m of [glow, core, ring]) scene.add(m);
+    blasts.push({ glow, core, ring, life: 1.1 });
+    if (!reduced) shake = 1;
+  }
   // A quick white puff where the ball is hit hard.
   const puffs = [];
   function puff(x, y, z, size) {
@@ -324,17 +357,34 @@ export function makeView(host, { reduced = still } = {}) {
     puffs.push(m);
   }
 
-  let kinds = [];
-  function setBuddies(a, b) {
-    if (kinds[0] === a && kinds[1] === b) return;
-    kinds = [a, b];
-    cars.forEach((car, i) => {
-      if (car.buddy) { car.body.remove(car.buddy.group); car.buddy.dispose?.(); }
+  let kinds = [], models = [];
+  function dropCar(car) {
+    scene.remove(car.group, car.shadow);
+    car.buddy?.dispose?.();
+    car.group.traverse(o => {
+      if (!o.isMesh) return;
+      o.geometry.dispose();
+      for (const m of [].concat(o.material)) m.dispose();
+    });
+    car.shadow.material.map?.dispose();
+    car.shadow.material.dispose();
+    car.shadow.geometry.dispose();
+  }
+  /** Which car each team drives (garage ids) and which buddy sits in it. */
+  function setLook(vehicles, buddies) {
+    if (models[0] === vehicles[0] && models[1] === vehicles[1] && kinds[0] === buddies[0] && kinds[1] === buddies[1]) return;
+    models = [...vehicles];
+    kinds = [...buddies];
+    cars.forEach(dropCar);
+    cars = models.map((id, i) => {
+      const car = makeCar(i, id);
       // The rival never wears the learner's star-shop gear (ADR 0001).
       car.buddy = makeBuddy(THREE, kinds[i], i === 0 ? { shadow: false } : { shadow: false, gear: '' });
-      car.buddy.group.scale.setScalar(.55);
-      car.buddy.group.position.set(-.19, .02, -.2);
+      car.buddy.group.scale.setScalar(car.look.scale);
+      car.buddy.group.position.set(...car.look.seat);
       car.body.add(car.buddy.group);
+      scene.add(car.group, car.shadow);
+      return car;
     });
   }
 
@@ -357,48 +407,51 @@ export function makeView(host, { reduced = still } = {}) {
 
   return {
     area: canvas,
-    setBuddies,
+    setLook,
     get ballCam() { return ballCamOn; },
     set ballCam(on) { ballCamOn = !!on; },
     reset() {
       for (const m of confetti.splice(0)) scene.remove(m);
       for (const m of puffs.splice(0)) scene.remove(m);
+      for (const b of blasts.splice(0)) for (const m of [b.glow, b.core, b.ring]) { scene.remove(m); m.material.dispose(); }
+      shake = 0;
     },
     effect(e, match) {
       if (e.type === 'goal') {
         const b = match.ball;
         burst(b.x, b.y, b.z, COLORS[e.team]);
-      } else if (e.type === 'hit' && e.strength > .35) puff(e.x, e.y, e.z, e.strength);
+        boom(b.x, b.y, b.z, COLORS[e.team]);
+      } else if (e.type === 'hit' && (e.strength > .35 || e.super)) puff(e.x, e.y, e.z, e.super ? 2 : e.strength);
+      else if (e.type === 'flip') puff(e.x, e.y + .5, e.z, .2);
     },
     draw(match, steer, dt, snap = false) {
-      if (!pads.length) {
-        for (const p of match.pads) {
-          const m = makePadMesh(p.big);
-          m.position.set(p.x, 0, p.z);
-          scene.add(m);
-          pads.push(m);
-        }
-      }
       const t = match.time;
-      match.pads.forEach((p, i) => {
-        const { glow, orb, ring } = pads[i].userData;
-        const on = p.wait <= 0;
-        glow.opacity = on ? .95 : .18;
-        if (orb) {
-          orb.visible = on;
-          orb.position.y = 1.1 + (reduced ? 0 : Math.sin(t * 3 + i) * .15);
-        }
-        ring.rotation.z = reduced ? 0 : t * (on ? 1.6 : .3);
-      });
-
       match.cars.forEach((c, i) => {
         const v = cars[i];
+        if (!v) return;
         v.group.position.set(c.x, c.y, c.z);
         v.group.rotation.y = c.yaw;
-        // In the air the nose follows the jump a little.
-        v.group.rotation.x = c.ground ? 0 : Math.max(-.35, Math.min(.35, -c.vy * .03));
+        // A flip turns the car once over toward its direction; a blast tumbles it backwards once.
+        // Otherwise, in the air the nose follows the jump a little.
+        if (c.flip > 0) {
+          const p = 1 - c.flip / CAR.flipTime, turn = (1 - (1 - p) ** 2) * Math.PI * 2;
+          v.pivot.rotation.x = turn * c.flipF;
+          v.pivot.rotation.z = turn * c.flipR;
+        } else if (c.tumble > 0) {
+          const p = 1 - c.tumble / (c.tumbleTime || 1);
+          v.pivot.rotation.x = -p * Math.PI * 2;
+          v.pivot.rotation.z = Math.sin(p * Math.PI) * .5 * (i ? -1 : 1);
+        } else {
+          v.pivot.rotation.x = c.ground ? 0 : Math.max(-.35, Math.min(.35, -c.vy * .03));
+          v.pivot.rotation.z = 0;
+        }
+        v.halo.visible = !!c.super;
+        if (c.super) {
+          v.halo.rotation.z = reduced ? 0 : t * 3;
+          v.halo.scale.setScalar(reduced ? 1 : 1 + Math.sin(t * 6) * .06);
+        }
         const speed = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
-        v.spin += speed * dt / TIRE;
+        v.spin += speed * dt / v.look.tire;
         for (const w of v.wheels) w.rotation.x = v.spin;
         // The front wheels turn with the steering. Steering right lowers the yaw.
         const s = i === 0 ? -(steer || 0) * .45 : 0;
@@ -440,6 +493,24 @@ export function makeView(host, { reduced = still } = {}) {
         if (u.life <= 0) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); puffs.splice(i, 1); }
       }
 
+      for (let i = blasts.length - 1; i >= 0; i--) {
+        const bl = blasts[i];
+        bl.life -= dt;
+        const p = 1 - bl.life / 1.1;
+        bl.glow.scale.setScalar(2 + p * 16);
+        bl.glow.material.opacity = Math.max(0, .85 * (1 - p));
+        bl.core.scale.setScalar(1.5 + p * 6);
+        bl.core.material.opacity = Math.max(0, 1 - p * 2.2);
+        bl.ring.scale.setScalar(1 + p * 34);
+        bl.ring.material.opacity = Math.max(0, .8 * (1 - p));
+        if (bl.life <= 0) {
+          for (const m of [bl.glow, bl.core, bl.ring]) { scene.remove(m); m.material.dispose(); }
+          bl.glow.geometry.dispose();
+          bl.ring.geometry.dispose();
+          blasts.splice(i, 1);
+        }
+      }
+
       // The camera: behind the learner's car, looking along it, or (ball cam) looking past it at the ball.
       const me = match.cars[0];
       let dx = Math.sin(me.yaw), dz = Math.cos(me.yaw);
@@ -461,6 +532,13 @@ export function makeView(host, { reduced = still } = {}) {
         look.lerp(lookGoal, 1 - Math.exp(-dt * 10));
       }
       camera.position.copy(camPos);
+      if (shake > 0) {
+        shake = Math.max(0, shake - dt * 1.6);
+        const a = shake * shake * .9;
+        camera.position.x += (Math.random() - .5) * a;
+        camera.position.y += (Math.random() - .5) * a;
+        camera.position.z += (Math.random() - .5) * a;
+      }
       camera.lookAt(look);
       renderer.render(scene, camera);
     },
@@ -468,4 +546,4 @@ export function makeView(host, { reduced = still } = {}) {
 }
 
 /** For tests: where a body piece sits relative to the logic's car box. */
-export const CAR_LOOK = Object.freeze({ ride: RIDE, tire: TIRE, wheels: WHEELS, box: CAR });
+export const CAR_LOOK = Object.freeze({ axles: AXLES, shapes: SHAPES, pivot: PIVOT, box: CAR });

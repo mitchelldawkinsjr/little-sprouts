@@ -6,7 +6,12 @@
  * Team 0 (the learner) starts on the -z half and scores in the +z goal. Team 1 is the bot.
  * A car's heading is its yaw: forward is (sin yaw, 0, cos yaw). Steering right lowers the yaw,
  * because a camera behind a car that faces +z sees +x on its left.
+ *
+ * Boost never runs out. Jump, then press jump again with a direction to flip that way for a
+ * burst of speed; a flip into the ball hits it harder. A goal sets off a blast that throws
+ * both cars back. Each car is one of the Sketchpad Mega Ramp garage cars.
  */
+import { GARAGE, garageVehicle } from '../sketchbook/garage.mjs';
 
 export const FIELD = Object.freeze({
   halfW: 19,       // side walls at x = ±halfW
@@ -48,9 +53,27 @@ export const CAR = Object.freeze({
   boostMax: 27,
   airBoost: 14,
   airLift: 7,       // boosting in the air also lifts a little, so a jump and boost reaches a high ball
+  flyMax: 45,       // fastest a car may move at all (a goal blast throws it hard)
+  hop: 4.5,         // the little hop when the flip button is pressed on the ground
+  dodge: 10,        // speed a flip adds in its direction
+  dodgeLift: 2.6,
+  dodgeWindow: 1.6, // seconds after a jump that a second press still flips
+  flipTime: 0.6,
+  flipHit: 1.6,     // a flip into the ball hits it this much harder
 });
 
-export const BOOST = Object.freeze({ start: 34, full: 100, use: 34, big: 100, small: 12, bigBack: 10, smallBack: 4, bigR: 1.8, smallR: 1.2 });
+/** A goal's blast: cars near the ball fly farthest, but everyone on the field gets pushed. */
+export const BLAST = Object.freeze({ reach: 46, push: 30, lift: 11, tumble: 1.1 });
+
+/** A right answer in learning play: the next touch on the ball is a super kick. */
+export const SUPER = Object.freeze({ power: 1.8, extra: 9 });
+
+/** The cars to pick from: the Sketchpad Mega Ramp garage. Their speed and grip change the drive a little. */
+export const VEHICLES = GARAGE;
+export function vehicleStats(id) {
+  const v = garageVehicle(id);
+  return { id: v.id, speedK: 1 + (v.speed - 1) * 0.5, turnK: 1 + (v.grip - 1) * 0.5 };
+}
 
 export const MATCH_SECONDS = 120;
 /** Overtime ends in a draw after this long, so a young player's match always finishes. */
@@ -60,9 +83,9 @@ export const DRAW = 2;
 export const KICKOFF_SPOTS = Object.freeze([[0, -20], [-7, -17], [7, -17]]);
 
 export const MODES = Object.freeze([
-  { name: 'Easy', speed: 0.6, boost: false, jump: false, think: 0.5, miss: 3.6 },
-  { name: 'Harder', speed: 0.86, boost: true, jump: true, think: 0.24, miss: 1.4 },
-  { name: 'Very tough', speed: 1, boost: true, jump: true, think: 0.1, miss: 0.4 },
+  { name: 'Easy', speed: 0.6, boost: false, jump: false, flip: false, think: 0.5, miss: 3.6 },
+  { name: 'Harder', speed: 0.86, boost: true, jump: true, flip: true, think: 0.24, miss: 1.4 },
+  { name: 'Very tough', speed: 1, boost: true, jump: true, flip: true, think: 0.1, miss: 0.4 },
 ]);
 
 export function difficulty(value) {
@@ -85,29 +108,20 @@ export function rng(seed = 1) {
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Boost pads: six big ones by the walls and twelve small ones across the field. */
-export function makePads() {
-  const { halfW, halfL } = FIELD;
-  const big = [[halfW - 3, 0], [-(halfW - 3), 0], [halfW - 3.5, halfL - 4.5], [-(halfW - 3.5), halfL - 4.5], [halfW - 3.5, -(halfL - 4.5)], [-(halfW - 3.5), -(halfL - 4.5)]];
-  const small = [[0, 11], [0, -11], [9, 5], [-9, 5], [9, -5], [-9, -5], [9, 17], [-9, 17], [9, -17], [-9, -17], [0, 21], [0, -21]];
-  return [
-    ...big.map(([x, z]) => ({ x, z, big: true, wait: 0 })),
-    ...small.map(([x, z]) => ({ x, z, big: false, wait: 0 })),
-  ];
+function makeCar(team, vehicle) {
+  return {
+    team, ...vehicleStats(vehicle), x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, ground: true, boosting: false,
+    touch: 0, stuck: 0, air: 0, dodge: false, flip: 0, flipF: 0, flipR: 0, tumble: 0, tumbleTime: 0, super: false,
+  };
 }
 
-function makeCar(team) {
-  return { team, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, ground: true, boost: BOOST.start, boosting: false, touch: 0, stuck: 0, air: 0 };
-}
-
-export function makeMatch({ mode = 1, learning = false, seed = 1, seconds = MATCH_SECONDS } = {}) {
+export function makeMatch({ mode = 1, learning = false, seed = 1, seconds = MATCH_SECONDS, cars = ['buggy', 'sports'] } = {}) {
   const match = {
     mode: difficulty(mode),
     learning,
     rand: rng(seed),
-    cars: [makeCar(0), makeCar(1)],
+    cars: [makeCar(0, cars[0]), makeCar(1, cars[1])],
     ball: { x: 0, y: BALL.r, z: 0, vx: 0, vy: 0, vz: 0 },
-    pads: makePads(),
     score: [0, 0],
     clock: seconds,
     overtime: 0,
@@ -122,44 +136,92 @@ export function makeMatch({ mode = 1, learning = false, seed = 1, seconds = MATC
   return match;
 }
 
-/** Cars back on their spots, the ball still in the middle. Boost is kept, pads come back. */
+/** Cars back on their spots, the ball in the middle. A super kick not used yet is kept. */
 export function kickoff(match, spot = Math.floor(match.rand() * KICKOFF_SPOTS.length)) {
   const [x, z] = KICKOFF_SPOTS[spot % KICKOFF_SPOTS.length];
   match.cars.forEach((car, i) => {
     const s = i === 0 ? 1 : -1;
-    Object.assign(car, { x: x * s, y: 0, z: z * s, vx: 0, vy: 0, vz: 0, ground: true, boosting: false, touch: 0, stuck: 0, air: 0 });
+    Object.assign(car, { x: x * s, y: 0, z: z * s, vx: 0, vy: 0, vz: 0, ground: true, boosting: false, touch: 0, stuck: 0, air: 0, dodge: false, flip: 0, tumble: 0 });
     car.yaw = Math.atan2(-car.x, -car.z); // face the ball
-    car.boost = Math.max(car.boost, BOOST.start);
   });
   Object.assign(match.ball, { x: 0, y: BALL.r, z: 0, vx: 0, vy: 0, vz: 0 });
-  for (const pad of match.pads) pad.wait = 0;
   match.bots = {};
   match.lastTouch = -1;
   match.state = match.winner >= 0 ? 'over' : 'kickoff';
   return match;
 }
 
-/** A right answer before a kickoff fills the learner's boost. */
-export function fillBoost(match, who = 0) {
-  match.cars[who].boost = BOOST.full;
+/** A right answer before a kickoff: the learner's next touch on the ball is a super kick. */
+export function superKick(match, who = 0) {
+  match.cars[who].super = true;
 }
 
 export const forward = yaw => [Math.sin(yaw), Math.cos(yaw)];
 
 // --- Cars -----------------------------------------------------------------------------------
 
+/**
+ * A flip (dodge) toward the stick: forward, back, or to a side. With no direction, the second
+ * jump press is a double jump; the flip button with no direction flips forward.
+ */
+function dodge(car, throttle, steer, forceDirection, events, who) {
+  car.dodge = false;
+  let f = throttle, r = steer;
+  const len = Math.hypot(f, r);
+  if (len < 0.3) {
+    if (!forceDirection) {
+      car.vy = Math.max(car.vy, 0) + CAR.jump * 0.7;
+      events.push({ type: 'jump', who, double: true });
+      return;
+    }
+    f = 1; r = 0;
+  } else {
+    f /= len; r /= len;
+  }
+  const [fx, fz] = forward(car.yaw);
+  // Screen-right of the car is (-fz, fx).
+  const dx = fx * f - fz * r, dz = fz * f + fx * r;
+  car.vx += dx * CAR.dodge;
+  car.vz += dz * CAR.dodge;
+  car.vy = Math.max(car.vy * 0.25, CAR.dodgeLift);
+  car.flip = CAR.flipTime;
+  car.flipF = f;
+  car.flipR = r;
+  events.push({ type: 'flip', who, x: car.x, y: car.y, z: car.z });
+}
+
 function drive(car, input, dt, events, who) {
   const throttle = clamp(Number(input?.throttle) || 0, -1, 1);
   const steer = clamp(Number(input?.steer) || 0, -1, 1);
-  const wantsBoost = !!input?.boost && car.boost > 0;
+  const tumbling = car.tumble > 0;
+  // Boost never runs out.
+  const wantsBoost = !!input?.boost && !tumbling;
   car.boosting = wantsBoost;
-  if (wantsBoost) car.boost = Math.max(0, car.boost - BOOST.use * dt);
+  car.flip = Math.max(0, car.flip - dt);
+  car.tumble = Math.max(0, car.tumble - dt);
+  const top = CAR.max * car.speedK, boostTop = CAR.boostMax * car.speedK;
   let [fx, fz] = forward(car.yaw);
 
-  if (input?.jump && car.ground) {
-    car.vy = CAR.jump;
-    car.ground = false;
-    events.push({ type: 'jump', who });
+  if (tumbling) {
+    // Thrown by a goal blast: no driving until the car comes down.
+  } else if (input?.flip) {
+    if (car.ground) {
+      car.vy = CAR.hop;
+      car.ground = false;
+      car.air = 0;
+      car.dodge = true;
+    }
+    if (car.dodge && car.air < CAR.dodgeWindow) dodge(car, throttle, steer, true, events, who);
+  } else if (input?.jump) {
+    if (car.ground) {
+      car.vy = CAR.jump;
+      car.ground = false;
+      car.air = 0;
+      car.dodge = true;
+      events.push({ type: 'jump', who });
+    } else if (car.dodge && car.air < CAR.dodgeWindow) {
+      dodge(car, throttle, steer, false, events, who);
+    }
   }
 
   if (car.ground) {
@@ -168,34 +230,37 @@ function drive(car, input, dt, events, who) {
     const gas = wantsBoost ? Math.max(throttle, 1) : throttle;
     if (gas > 0) {
       if (v < 0) v = Math.min(0, v + CAR.brake * gas * dt);
-      else if (v < CAR.max) v = Math.min(CAR.max, v + CAR.accel * gas * (1 - 0.55 * v / CAR.max) * dt);
+      else if (v < top) v = Math.min(top, v + CAR.accel * car.speedK * gas * (1 - 0.55 * v / top) * dt);
     } else if (gas < 0) {
       if (v > 0) v = Math.max(0, v + CAR.brake * gas * dt);
       else v = Math.max(-CAR.reverse, v + CAR.reverseAccel * gas * dt);
     } else {
       v -= Math.sign(v) * Math.min(Math.abs(v), CAR.coast * dt);
     }
-    if (wantsBoost) v = Math.min(CAR.boostMax, v + CAR.boostAccel * dt);
-    else if (v > CAR.max) v = Math.max(CAR.max, v - 8 * dt);
+    // A flip can carry the car past its top speed for a moment; then it settles back.
+    if (wantsBoost) v = v < boostTop ? Math.min(boostTop, v + CAR.boostAccel * dt) : Math.max(boostTop, v - 6 * dt);
+    else if (v > top) v = Math.max(top, v - 8 * dt);
     // A slow car still turns a little, so a young driver never gets stuck nose-first on a wall.
     const turnScale = 0.35 + 0.65 * Math.min(1, Math.abs(v) / 5);
     const direction = v < -0.5 ? -1 : 1;
-    car.yaw = wrap(car.yaw - steer * CAR.turn * turnScale * direction * dt);
+    car.yaw = wrap(car.yaw - steer * CAR.turn * car.turnK * turnScale * direction * dt);
     lat *= Math.exp(-CAR.grip * dt);
     [fx, fz] = forward(car.yaw);
     car.vx = fx * v + fz * lat;
     car.vz = fz * v - fx * lat;
     car.vy = 0;
   } else {
-    car.yaw = wrap(car.yaw - steer * CAR.airTurn * dt);
+    if (!tumbling) car.yaw = wrap(car.yaw - steer * CAR.airTurn * dt);
     [fx, fz] = forward(car.yaw);
     if (wantsBoost) {
-      car.vx += fx * CAR.airBoost * dt;
-      car.vz += fz * CAR.airBoost * dt;
+      if (Math.hypot(car.vx, car.vz) < boostTop) {
+        car.vx += fx * CAR.airBoost * dt;
+        car.vz += fz * CAR.airBoost * dt;
+      }
       car.vy += CAR.airLift * dt;
     }
     const h = Math.hypot(car.vx, car.vz);
-    if (h > CAR.boostMax) { car.vx *= CAR.boostMax / h; car.vz *= CAR.boostMax / h; }
+    if (h > CAR.flyMax) { car.vx *= CAR.flyMax / h; car.vz *= CAR.flyMax / h; }
     car.vy -= CAR.gravity * dt;
   }
 
@@ -209,6 +274,7 @@ function drive(car, input, dt, events, who) {
     car.vy = 0;
     car.ground = true;
     car.air = 0;
+    car.dodge = false;
   }
   car.y = Math.min(car.y, FIELD.wallH - 2 * CAR.hy);
 }
@@ -302,20 +368,26 @@ function hitBall(match, car, who, events) {
   const cy = car.y + CAR.lift + CAR.hy;
   let kx = ball.x - car.x, ky = (ball.y - cy) * 0.35, kz = ball.z - car.z;
   const kl = Math.hypot(kx, ky, kz) || 1;
-  const power = -rel * 0.55;
+  // A flip into the ball, or a super kick, sends it much harder.
+  const flipping = car.flip > 0;
+  const zap = car.super;
+  let power = -rel * 0.55;
+  if (flipping) power = power * CAR.flipHit + 5;
+  if (zap) power = power * SUPER.power + SUPER.extra;
+  car.super = false;
   ball.vx += kx / kl * power;
   ball.vy += Math.max(0, ky / kl) * power + power * 0.16;
   ball.vz += kz / kl * power;
-  capBall(ball);
+  capBall(ball, zap ? BALL.max * 1.25 : BALL.max);
   car.vx *= 0.94; car.vz *= 0.94;
   match.lastTouch = who;
-  if (car.touch <= 0) events.push({ type: 'hit', who, strength: Math.min(1, -rel / 30), x: ball.x, y: ball.y, z: ball.z });
+  if (car.touch <= 0 || zap) events.push({ type: 'hit', who, strength: zap ? 1 : Math.min(1, (-rel / 30) * (flipping ? 1.6 : 1)), flip: flipping, super: zap, x: ball.x, y: ball.y, z: ball.z });
   car.touch = 0.12;
 }
 
-function capBall(ball) {
+function capBall(ball, max = BALL.max) {
   const s = Math.hypot(ball.vx, ball.vy, ball.vz);
-  if (s > BALL.max) { const k = BALL.max / s; ball.vx *= k; ball.vy *= k; ball.vz *= k; }
+  if (s > max) { const k = max / s; ball.vx *= k; ball.vy *= k; ball.vz *= k; }
 }
 
 /** Bounce the ball off a round bar (a post or the crossbar), the segment from a to b. */
@@ -414,8 +486,8 @@ export function goalSide(ball) {
 
 /**
  * Advance the match by dt (use small steps, 1/120 s). inputs[i] drives car i:
- * { throttle -1..1, steer -1..1 (+ is right), boost, jump (a press, not a hold) }.
- * Returns what happened: jump, land, hit, bounce, bump, pad, goal, overtime, end.
+ * { throttle -1..1, steer -1..1 (+ is right), boost, jump and flip (presses, not holds) }.
+ * Returns what happened: jump, flip, land, hit, bounce, bump, goal, blast, overtime, end.
  */
 export function step(match, dt, inputs = []) {
   const events = [];
@@ -431,19 +503,6 @@ export function step(match, dt, inputs = []) {
   moveBall(match, dt, events);
   match.cars.forEach((car, i) => hitBall(match, car, i, events));
 
-  // Boost pads: drive over one to fill up. It lights again after a while.
-  for (const pad of match.pads) {
-    if (pad.wait > 0) { pad.wait -= dt; continue; }
-    const reach = pad.big ? BOOST.bigR : BOOST.smallR;
-    match.cars.forEach((car, i) => {
-      if (pad.wait > 0 || car.y > 1.4 || car.boost >= BOOST.full) return;
-      if (Math.hypot(car.x - pad.x, car.z - pad.z) > reach) return;
-      car.boost = Math.min(BOOST.full, car.boost + (pad.big ? BOOST.big : BOOST.small));
-      pad.wait = pad.big ? BOOST.bigBack : BOOST.smallBack;
-      events.push({ type: 'pad', who: i, big: pad.big });
-    });
-  }
-
   if (match.state === 'play') {
     const side = goalSide(match.ball);
     if (side) {
@@ -452,6 +511,7 @@ export function step(match, dt, inputs = []) {
       match.goals.push({ team, at: match.overtime ? -match.overtime : match.clock, by: match.lastTouch });
       match.state = 'goal';
       events.push({ type: 'goal', team, own: match.lastTouch >= 0 && match.lastTouch !== team, score: [...match.score] });
+      blast(match, events);
       if (match.overtime) finish(match, team, events);
       return events;
     }
@@ -467,6 +527,27 @@ export function step(match, dt, inputs = []) {
       }
     }
   }
+  return events;
+}
+
+/** The goal blast: every car is thrown away from the ball and tumbles, the closest ones farthest. */
+export function blast(match, events = []) {
+  const b = match.ball;
+  for (const car of match.cars) {
+    let dx = car.x - b.x, dz = car.z - b.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.1) { dx = 0; dz = -Math.sign(b.z) || -1; } else { dx /= d; dz /= d; }
+    const k = clamp(1 - d / BLAST.reach, 0.3, 1);
+    car.vx = car.vx * 0.2 + dx * BLAST.push * k;
+    car.vz = car.vz * 0.2 + dz * BLAST.push * k;
+    car.vy = BLAST.lift * k;
+    car.ground = false;
+    car.dodge = false;
+    car.flip = 0;
+    car.air = 0;
+    car.tumble = car.tumbleTime = BLAST.tumble * (0.6 + 0.4 * k);
+  }
+  events.push({ type: 'blast', x: b.x, y: b.y, z: b.z });
   return events;
 }
 
@@ -531,7 +612,7 @@ export function botInput(match, who, dt) {
   const dx = bot.tx - car.x, dz = bot.tz - car.z;
   const dist = Math.hypot(dx, dz);
   const diff = wrap(Math.atan2(dx, dz) - car.yaw);
-  const out = { throttle: 0, steer: clamp(-diff * 2.4, -1, 1), boost: false, jump: false };
+  const out = { throttle: 0, steer: clamp(-diff * 2.4, -1, 1), boost: false, jump: false, flip: false };
   // Slow down for a sharp turn, so the bot doesn't circle a target inside its turning circle.
   const v = car.vx * Math.sin(car.yaw) + car.vz * Math.cos(car.yaw);
   const sharp = Math.abs(diff);
@@ -544,11 +625,14 @@ export function botInput(match, who, dt) {
   if (car.ground && speed < 1 && out.throttle > 0.3) car.stuck += dt; else car.stuck = 0;
   if (car.stuck > 1.2) { bot.back = 0.8; car.stuck = 0; }
   if (bot.back > 0) { out.throttle = -1; out.steer = -out.steer; return out; }
-  out.boost = spec.boost && bot.charge && Math.abs(diff) < 0.3 && dist > 7 && car.boost > 15;
-  if (spec.jump && car.ground) {
+  out.boost = spec.boost && bot.charge && Math.abs(diff) < 0.3 && dist > 7;
+  if (car.ground) {
     const bd = Math.hypot(ball.x - car.x, ball.z - car.z);
     const ahead = (ball.x - car.x) * Math.sin(car.yaw) + (ball.z - car.z) * Math.cos(car.yaw) > 0;
-    out.jump = bd < 4.5 && ball.y > 2.4 && ball.y < 5.5 && ahead;
+    if (spec.jump) out.jump = bd < 4.5 && ball.y > 2.4 && ball.y < 5.5 && ahead;
+    // Lined up on a low ball: flip into it for a harder shot.
+    if (spec.flip && !out.jump) out.flip = bot.charge && bd < 5.2 && ball.y < 2.6 && ahead && Math.abs(diff) < 0.25 && match.rand() < 0.5;
+    if (out.flip) out.throttle = 1;
   }
   return out;
 }

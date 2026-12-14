@@ -7,8 +7,8 @@ import { contextFor } from '../lib/speech-core.mjs';
 import { GAME_ADDED } from '../lib/game-discovery.mjs';
 import { inventory } from '../tools/static-files.mjs';
 import {
-  BALL, BOOST, CAR, DRAW, FIELD, MATCH_SECONDS, MODES, OVERTIME_CAP,
-  afterGoal, botInput, closestOnCar, difficulty, fillBoost, forward, go, goalSide, kickoff, makeMatch, makePads, step,
+  BALL, BLAST, CAR, DRAW, FIELD, MATCH_SECONDS, MODES, OVERTIME_CAP, VEHICLES,
+  afterGoal, blast, botInput, closestOnCar, difficulty, forward, go, goalSide, kickoff, makeMatch, step, superKick, vehicleStats,
 } from '../sidecars/car-ball/logic.mjs';
 
 const DT = 1 / 120;
@@ -44,8 +44,26 @@ test('modes, difficulty, and a fresh match', () => {
   for (const car of match.cars) {
     const [fx, fz] = forward(car.yaw);
     assert.ok(fx * -car.x + fz * -car.z > 0.99 * Math.hypot(car.x, car.z));
-    assert.equal(car.boost, BOOST.start);
+    assert.equal(car.super, false);
   }
+  // Without a pick, you drive the buggy and the rival the sports car.
+  assert.deepEqual(match.cars.map(c => c.id), ['buggy', 'sports']);
+});
+
+test('the cars come from the Mega Ramp garage, and faster ones really are faster', () => {
+  assert.deepEqual(VEHICLES.map(v => v.id), ['classic', 'luxury-suv', 'sports', 'supercar', 'muscle', 'buggy']);
+  assert.deepEqual(vehicleStats('classic'), { id: 'classic', speedK: 1, turnK: 1 });
+  assert.ok(vehicleStats('supercar').speedK > vehicleStats('sports').speedK);
+  assert.equal(vehicleStats('no-such-car').id, 'classic');
+  const tops = {};
+  for (const id of ['classic', 'supercar']) {
+    const match = makeMatch({ seed: 3, cars: [id, 'buggy'] });
+    go(match);
+    const car = Object.assign(match.cars[0], { x: 0, z: -30, yaw: 0 });
+    run(match, 3, () => { car.z = -30; car.x = 0; return [{ throttle: 1 }, {}]; });
+    tops[id] = Math.hypot(car.vx, car.vz);
+  }
+  assert.ok(tops.supercar > tops.classic + 1, JSON.stringify(tops));
 });
 
 test('nothing moves until the kickoff count ends', () => {
@@ -59,7 +77,7 @@ test('nothing moves until the kickoff count ends', () => {
 });
 
 test('a car drives, steers, brakes, backs up, and keeps to its top speed', () => {
-  const match = quiet();
+  const match = quiet({ cars: ['classic', 'buggy'] });
   const car = Object.assign(match.cars[0], { x: 0, z: -20, yaw: 0 });
   match.ball.x = 15;
   // Keep the car in one place so it never reaches a wall; only its speed builds.
@@ -76,39 +94,95 @@ test('a car drives, steers, brakes, backs up, and keeps to its top speed', () =>
   assert.ok(car.vz < 0 && car.vz >= -CAR.reverse - 1e-9);
 });
 
-test('boost goes past top speed and uses up the tank; pads fill it again', () => {
-  const match = quiet();
-  const car = Object.assign(match.cars[0], { x: 0, z: -24, yaw: 0, boost: 100 });
-  match.ball.x = 15;
-  run(match, 1.5, () => { car.z = -20; return [{ throttle: 1, boost: true }, {}]; });
-  assert.ok(Math.hypot(car.vx, car.vz) > CAR.max + 2);
-  assert.ok(car.boost < 100 - BOOST.use);
-  car.boost = 0;
-  car.boosting = false;
-  const before = car.vz;
-  run(match, .1, () => [{ throttle: 1, boost: true }, {}]);
+test('boost goes past top speed and never runs out', () => {
+  const match = quiet({ cars: ['classic', 'buggy'] });
+  const car = Object.assign(match.cars[0], { x: 0, z: -24, yaw: 0 });
+  run(match, 6, () => { car.z = -20; return [{ throttle: 1, boost: true }, {}]; });
+  assert.ok(car.boosting);
+  assert.ok(Math.hypot(car.vx, car.vz) > CAR.max + 1);
+  assert.ok(Math.hypot(car.vx, car.vz) <= CAR.boostMax + 1e-6);
+  // A blast tumble stops the boost until the car lands.
+  car.tumble = 1;
+  run(match, .05, () => [{ throttle: 1, boost: true }, {}]);
   assert.equal(car.boosting, false);
-  assert.ok(car.vz <= before);
+});
 
-  const pads = makePads();
-  assert.equal(pads.filter(p => p.big).length, 6);
-  assert.equal(pads.filter(p => !p.big).length, 12);
-  // Park on a big pad: full tank, and the pad goes dark for a while.
-  const big = match.pads.find(p => p.big);
-  Object.assign(car, { x: big.x, z: big.z, vx: 0, vz: 0, boost: 5 });
-  const events = run(match, DT, () => [{}, {}]);
-  assert.ok(events.some(e => e.type === 'pad' && e.who === 0 && e.big));
-  assert.equal(car.boost, BOOST.full);
-  assert.ok(big.wait > 0);
-  // A small pad tops up a little.
-  const small = match.pads.find(p => !p.big);
-  Object.assign(car, { x: small.x, z: small.z, boost: 20 });
-  run(match, DT, () => [{}, {}]);
-  assert.equal(car.boost, 20 + BOOST.small);
-  // A right answer before kickoff fills the tank.
-  car.boost = 10;
-  fillBoost(match, 0);
-  assert.equal(car.boost, BOOST.full);
+test('a flip dashes the way you steer, and a second jump flips too', () => {
+  const ahead = quiet({ cars: ['classic', 'buggy'] });
+  const car = Object.assign(ahead.cars[0], { x: 0, z: -20, yaw: 0, vx: 0, vz: 0 });
+  const events = run(ahead, .05, i => [{ flip: i === 0, throttle: 1 }, {}]);
+  assert.ok(events.some(e => e.type === 'flip' && e.who === 0));
+  assert.ok(car.vz >= CAR.dodge - .5 && Math.abs(car.vx) < .5, car.vx + ',' + car.vz);
+  assert.ok(car.flip > 0 && car.flipF === 1);
+  // Steering right while facing +z dashes toward -x (screen right).
+  const side = quiet();
+  const c2 = Object.assign(side.cars[0], { x: 0, z: -20, yaw: 0, vx: 0, vz: 0 });
+  run(side, .05, i => [{ flip: i === 0, steer: 1 }, {}]);
+  assert.ok(c2.vx < -CAR.dodge + .5 && Math.abs(c2.vz) < .5, c2.vx + ',' + c2.vz);
+  // Jump, then jump again with a direction: a flip. With no direction: a higher double jump.
+  const two = quiet();
+  const c3 = Object.assign(two.cars[0], { x: 0, z: -20, yaw: 0, vx: 0, vz: 0 });
+  const flips = run(two, .4, i => [{ jump: i === 0 || i === 30, throttle: i === 30 ? 1 : 0 }, {}]);
+  assert.ok(flips.some(e => e.type === 'flip'));
+  assert.ok(c3.vz > CAR.dodge - 1);
+  const dbl = quiet();
+  const dEvents = run(dbl, .4, i => [{ jump: i === 0 || i === 30 }, {}]);
+  assert.ok(dEvents.some(e => e.type === 'jump' && e.double));
+  assert.ok(!dEvents.some(e => e.type === 'flip'));
+  // Only one flip per jump, and it has to come soon after leaving the ground.
+  const once = quiet();
+  const onceEvents = run(once, .6, i => [{ jump: i === 0 || i === 20 || i === 40, throttle: 1 }, {}]);
+  assert.equal(onceEvents.filter(e => e.type === 'flip').length, 1);
+});
+
+test('flipping into the ball hits harder, and a super kick hits hardest once', () => {
+  function shot(input, prep = () => {}) {
+    const match = quiet({ cars: ['classic', 'buggy'] });
+    Object.assign(match.cars[0], { x: 0, z: -6.5, yaw: 0, vx: 0, vz: 12 });
+    prep(match);
+    const events = run(match, .35, i => [{ throttle: 1, ...(i === 0 ? input : {}) }, {}]);
+    return { match, speed: Math.hypot(match.ball.vx, match.ball.vy, match.ball.vz), hit: events.find(e => e.type === 'hit') };
+  }
+  const plain = shot({});
+  const flip = shot({ flip: true });
+  const zap = shot({}, m => superKick(m, 0));
+  assert.ok(plain.hit && flip.hit && zap.hit);
+  assert.ok(flip.hit.flip, 'the flip hit is marked');
+  assert.ok(flip.speed > plain.speed * 1.2, flip.speed + ' vs ' + plain.speed);
+  assert.ok(zap.hit.super && zap.speed > plain.speed * 1.4, zap.speed + ' vs ' + plain.speed);
+  assert.equal(zap.match.cars[0].super, false, 'the super kick is used up');
+  // A super kick waits through kickoffs until it is used.
+  const match = makeMatch();
+  superKick(match, 0);
+  kickoff(match);
+  assert.equal(match.cars[0].super, true);
+  assert.equal(match.cars[1].super, false);
+});
+
+test('a goal blast throws every car away from the ball and tumbles it', () => {
+  const match = quiet();
+  Object.assign(match.ball, { x: 0, y: BALL.r, z: 30 });
+  Object.assign(match.cars[0], { x: 0, z: 24, vx: 0, vy: 0, vz: 10, ground: true });
+  Object.assign(match.cars[1], { x: 10, z: -10, vx: 0, vy: 0, vz: 0, ground: true });
+  const events = blast(match);
+  assert.equal(events[0].type, 'blast');
+  const [near, far] = match.cars;
+  assert.ok(near.vz < -BLAST.push * .5, 'near car thrown back ' + near.vz);
+  assert.ok(far.vz < 0 && far.vx > 0, 'far car thrown away too');
+  assert.ok(Math.hypot(near.vx, near.vz) > Math.hypot(far.vx, far.vz), 'closer cars fly further');
+  for (const car of match.cars) {
+    assert.ok(car.vy > 0 && car.tumble > 0 && !car.ground);
+  }
+  // In a real goal the blast comes with it, and the cars land before the next kickoff.
+  const g = quiet();
+  Object.assign(g.ball, { x: 0, y: BALL.r, z: FIELD.halfL - 1, vx: 0, vy: 0, vz: 25 });
+  const goalEvents = run(g, .5);
+  assert.ok(goalEvents.some(e => e.type === 'goal') && goalEvents.some(e => e.type === 'blast'));
+  run(g, 3);
+  for (const car of g.cars) {
+    assert.ok(car.ground && car.tumble === 0);
+    assert.ok(Math.abs(car.x) <= FIELD.halfW && Math.abs(car.z) <= FIELD.halfL + 1e-6);
+  }
 });
 
 test('jumping leaves the ground and lands again', () => {
@@ -213,7 +287,7 @@ test('bot input stays in range, and bot matches finish with goals', () => {
   for (const mode of [1, 2, 3]) {
     let goals = 0;
     for (const seed of [1, 2]) {
-      const match = makeMatch({ mode, seed });
+      const match = makeMatch({ mode, seed, cars: [VEHICLES[seed].id, VEHICLES[mode + 2].id] });
       go(match);
       let wait = 0;
       for (let t = 0; t < 400 && match.state !== 'over'; t += DT) {
@@ -223,6 +297,7 @@ test('bot input stays in range, and bot matches finish with goals', () => {
           assert.ok(Math.abs(input.throttle) <= 1 && Math.abs(input.steer) <= 1);
           if (!MODES[mode - 1].boost) assert.equal(input.boost, false);
           if (!MODES[mode - 1].jump) assert.equal(input.jump, false);
+          if (!MODES[mode - 1].flip) assert.ok(!input.flip);
         }
         step(match, DT, inputs);
       }
@@ -249,8 +324,9 @@ test('the shelf, controller, speech, discovery, and offline bundle include Boost
   for (const path of ['index.html', 'car-ball.css', 'game.mjs', 'logic.mjs', 'view.mjs']) {
     assert.ok(files['./sidecars/car-ball/' + path], path);
   }
-  // The buggy body comes from Mega Ramp's garage, so that file has to be in the offline bundle too.
+  // The car bodies and the garage list come from Mega Ramp, so those files have to be in the offline bundle too.
   assert.ok(files['./sidecars/sketchbook/garage-models.mjs']);
+  assert.ok(files['./sidecars/sketchbook/garage.mjs']);
   assert.ok(files['./icons/gameplay/car-ball.jpg']);
   const docker = readFileSync(new URL('Dockerfile', root), 'utf8');
   assert.match(docker, /COPY sidecars\/car-ball /);

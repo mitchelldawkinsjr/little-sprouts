@@ -4,8 +4,9 @@ import { readPad } from '../../lib/pad-core.mjs';
 import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
 import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
-import { BOOST, DRAW, MATCH_SECONDS, MODES, afterGoal, botInput, difficulty, fillBoost, go, makeMatch, step } from './logic.mjs?v=1';
-import { COLORS, makeView } from './view.mjs?v=1';
+import { garageChoice, saveGarageChoice } from '../sketchbook/garage.mjs';
+import { DRAW, MATCH_SECONDS, MODES, VEHICLES, afterGoal, botInput, difficulty, go, makeMatch, step, superKick } from './logic.mjs?v=2';
+import { COLORS, makeView } from './view.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 // With no learner question from Little Sprouts (Arcade, this page on its own),
@@ -22,6 +23,9 @@ let mode = 1, match = makeMatch(), phase = 'loading', learning = false;
 let count = 0, goAfterCount, flashFor = 0, wait = 0, snapCamera = true, steerShown = 0;
 let touchDevice = isTouchDevice();
 let kinds = ['fox', 'bear'], rivalName = 'Bear';
+// The car comes from the Sketchpad Mega Ramp garage, and the pick is shared with that game.
+const store = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
+let myCar = garageChoice(store).id, rivalCar = 'sports';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const view = makeView($('stage'), { reduced });
 if (!view) {
@@ -36,6 +40,7 @@ const touch = attachTouchControls({
   buttons: [
     { id: 'jump', label: '⬆️', slot: 0, radius: 38 },
     { id: 'boost', label: '🔥', slot: 1, radius: 34 },
+    { id: 'flip', label: '🔄', slot: 2, radius: 34 },
   ],
   ignore: '#menu, #levels, #hud, #count, #sprouts-quiz',
   onFirstTouch() { touchDevice = true; syncTouch(); },
@@ -48,10 +53,29 @@ function setBuddy() {
   const rival = BUDDIES[(BUDDIES.indexOf(mine) + 1) % BUDDIES.length] || 'bear';
   kinds = [mine, rival];
   rivalName = rival[0].toUpperCase() + rival.slice(1);
-  view.setBuddies(mine, rival);
+  view.setLook([myCar, rivalCar], kinds);
 }
+/** The rival drives a different garage car each match. */
+function pickRivalCar() {
+  const others = VEHICLES.filter(v => v.id !== myCar);
+  rivalCar = others[Math.floor(Math.random() * others.length)]?.id || 'sports';
+}
+const carButtons = [...$('cars').querySelectorAll('button')];
+function carButtonsState() {
+  carButtons.forEach(button => {
+    button.setAttribute('aria-pressed', String(button.value === myCar));
+    button.disabled = phase !== 'menu';
+  });
+}
+for (const button of carButtons) button.addEventListener('click', () => {
+  myCar = saveGarageChoice(store, button.value).id;
+  pickRivalCar();
+  setBuddy();
+  carButtonsState();
+  sfx('click');
+});
 function freshMatch() {
-  match = makeMatch({ mode, learning, seed: (Math.random() * 2 ** 32) >>> 0 });
+  match = makeMatch({ mode, learning, seed: (Math.random() * 2 ** 32) >>> 0, cars: [myCar, rivalCar] });
   view.reset();
   snapCamera = true;
 }
@@ -67,7 +91,7 @@ for (const button of modes) button.addEventListener('click', () => {
   levelButtons();
   target();
 });
-const TARGETS = ['The rival drives slowly and never boosts.', 'The rival boosts and jumps.', 'The rival is quick and clever!'];
+const TARGETS = ['The rival drives slowly and never boosts.', 'The rival boosts, jumps, and flips.', 'The rival is quick and clever!'];
 function target() {
   $('target').textContent = MODES[mode - 1].name + ' · ' + TARGETS[mode - 1];
 }
@@ -85,6 +109,7 @@ function resetInput() {
   keys.clear();
   touch.reset();
   pressed.jump = false;
+  pressed.flip = false;
   padWas.length = 0;
 }
 function setPhase(next) {
@@ -94,13 +119,15 @@ function setPhase(next) {
   canvas.toggleAttribute('data-touch-ignore', !live);
   $('menu').hidden = !['loading', 'menu', 'pause', 'win'].includes(phase);
   $('levels').hidden = phase !== 'menu';
-  $('hud').hidden = $('boost').hidden = ['loading', 'menu', 'win'].includes(phase);
+  $('cars').hidden = phase !== 'menu';
+  $('hud').hidden = ['loading', 'menu', 'win'].includes(phase);
   $('pause').disabled = phase !== 'run' && phase !== 'count';
   $('count').hidden = phase !== 'count';
   $('quit').hidden = phase !== 'pause';
   document.documentElement.style.touchAction = document.body.style.touchAction = live ? 'none' : 'auto';
   syncTouch();
   levelButtons();
+  carButtonsState();
 }
 function notice(line, seconds = 1.8) {
   $('notice').hidden = !line;
@@ -121,8 +148,9 @@ function shout(text, icon = '', color = '#ffd43b') {
   shoutTimer = setTimeout(() => { el.hidden = true; }, 1500);
 }
 
-const DESCRIPTION = 'Drive into the big ball and push it into the orange goal!';
+const DESCRIPTION = 'Pick your car, then drive into the big ball and push it into the orange goal!';
 function home() {
+  pickRivalCar();
   setBuddy();
   freshMatch();
   setPhase('menu');
@@ -143,13 +171,13 @@ function start() {
   paintHud();
   openKickoff();
 }
-/** Before each kickoff in learning play, a question: a right answer fills the boost tank. */
+/** Before each kickoff in learning play, a question: a right answer gives a super kick. */
 async function openKickoff() {
-  if (learning) {
+  if (learning && !match.cars[0].super) {
     setPhase('question');
-    const right = await quiz.ask({ title: '⚽ Kickoff', note: 'Answer right for a full tank of boost.' });
+    const right = await quiz.ask({ title: '⚽ Kickoff', note: 'Answer right for a super kick: your next hit blasts the ball!' });
     if (phase !== 'question') return;
-    if (right) fillBoost(match, 0);
+    if (right) superKick(match, 0);
   }
   const first = match.score[0] + match.score[1] === 0 && match.clock >= MATCH_SECONDS;
   countIn(first ? 'Kickoff!' : match.overtime ? 'Next goal wins!' : 'Kickoff', play, first ? 3 : 2);
@@ -204,18 +232,17 @@ function paintHud() {
   set($('score1'), String(match.score[1]));
   set($('name1'), rivalName);
   set($('clock'), clockText());
-  const boost = Math.round(match.cars[0].boost);
-  $('boost-fill').style.width = boost + '%';
-  set($('boost-num'), String(boost));
-  $('boost').classList.toggle('full', boost >= BOOST.full);
+  const ready = !!match.cars[0].super && !['loading', 'menu', 'win'].includes(phase);
+  if ($('super').hidden === ready) $('super').hidden = !ready;
 }
 
 function scored(e) {
   setPhase('goal');
   wait = 2.6;
   const mine = e.team === 0;
-  sfx(mine ? 'sparkle' : 'swish');
-  shout('GOAL!', mine ? '🎉' : '⚽', mine ? '#8fd6ff' : '#ffc069');
+  sfx('boom');
+  setTimeout(() => sfx(mine ? 'sparkle' : 'swish'), 250);
+  shout('GOAL!', mine ? '🎉' : '💥', mine ? '#8fd6ff' : '#ffc069');
   if (e.own) notice(mine ? rivalName + ' bumped it into its own goal!' : 'Oops, that one bounced in off you.', 2.4);
   else notice(mine ? 'You scored!' : rivalName + ' scored. You get the next kickoff.', 2.4);
 }
@@ -244,14 +271,15 @@ function matchOver() {
   $('play').focus();
 }
 
-// Keyboard: WASD or the arrows drive, Space jumps, Shift or K boosts, C swaps the camera, P or Esc pauses.
+// Keyboard: WASD or the arrows drive, Space jumps (again in the air to flip), F or L flips,
+// Shift or K boosts, C swaps the camera, P or Esc pauses.
 const KEYS = {
   gas: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  jump: ['Space', 'KeyJ'], boost: ['ShiftLeft', 'ShiftRight', 'KeyK'],
+  jump: ['Space', 'KeyJ'], flip: ['KeyF', 'KeyL'], boost: ['ShiftLeft', 'ShiftRight', 'KeyK'],
 };
 const ALL = new Set(Object.values(KEYS).flat());
 const keys = new Set();
-const pressed = { jump: false };
+const pressed = { jump: false, flip: false };
 const any = codes => codes.some(k => keys.has(k));
 addEventListener('keydown', event => {
   if (event.target?.closest?.('button, input')) return;
@@ -262,14 +290,15 @@ addEventListener('keydown', event => {
   if ((phase !== 'run' && phase !== 'goal') || !ALL.has(event.code)) return;
   event.preventDefault();
   if (!event.repeat && KEYS.jump.includes(event.code)) pressed.jump = true;
+  if (!event.repeat && KEYS.flip.includes(event.code)) pressed.flip = true;
   keys.add(event.code);
 });
 addEventListener('keyup', event => keys.delete(event.code));
 addEventListener('blur', resetInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
 
-// Controllers: left stick steers, RT drives (or push the stick up), LT backs up, A jumps,
-// B, X, or RB boosts, Y swaps the camera, Start pauses.
+// Controllers: left stick steers, RT drives (or push the stick up), LT backs up, A jumps
+// (again in the air to flip), X flips, B or RB boosts, Y swaps the camera, Start pauses.
 const padWas = [];
 function readPads() {
   let pads = [];
@@ -277,7 +306,7 @@ function readPads() {
   return pads.map((raw, i) => {
     const pad = readPad(raw);
     const was = padWas[i] || {};
-    const now = { jump: pad.a > .5, cam: pad.y > .5, start: pad.start > .5 };
+    const now = { jump: pad.a > .5, flip: pad.x > .5, cam: pad.y > .5, start: pad.start > .5 };
     padWas[i] = now;
     const edge = b => now[b] && !was[b];
     const stickX = Math.abs(pad.lx) > .2 ? pad.lx : (pad.right > .5) - (pad.left > .5);
@@ -286,24 +315,26 @@ function readPads() {
     return {
       throttle: Math.abs(triggers) > .1 ? triggers : stickY,
       steer: stickX,
-      boost: pad.b > .5 || pad.x > .5 || pad.rb > .5,
-      jump: edge('jump'), cam: edge('cam'), start: edge('start'),
+      boost: pad.b > .5 || pad.rb > .5,
+      jump: edge('jump'), flip: edge('flip'), cam: edge('cam'), start: edge('start'),
     };
   });
 }
 function readInput(pads) {
-  const out = { throttle: +any(KEYS.gas) - +any(KEYS.back), steer: +any(KEYS.right) - +any(KEYS.left), boost: any(KEYS.boost), jump: pressed.jump };
+  const out = { throttle: +any(KEYS.gas) - +any(KEYS.back), steer: +any(KEYS.right) - +any(KEYS.left), boost: any(KEYS.boost), jump: pressed.jump, flip: pressed.flip };
   if (touch.move.active) {
     out.throttle = Math.max(-1, Math.min(1, -touch.move.y * 1.5));
     out.steer = Math.max(-1, Math.min(1, touch.move.x * 1.3));
   }
   out.boost ||= touch.down('boost');
   out.jump ||= touch.tapped('jump');
+  out.flip ||= touch.tapped('flip');
   for (const p of pads) {
     if (Math.abs(p.throttle) > Math.abs(out.throttle)) out.throttle = p.throttle;
     if (Math.abs(p.steer) > Math.abs(out.steer)) out.steer = p.steer;
     out.boost ||= p.boost;
     out.jump ||= p.jump;
+    out.flip ||= p.flip;
   }
   return out;
 }
@@ -311,10 +342,10 @@ function readInput(pads) {
 const SOUNDS = {
   jump: () => 'jump',
   land: e => (e.hard ? 'thump' : 'land'),
-  hit: e => (e.strength > .6 ? 'wham' : e.strength > .25 ? 'bop' : 'tap'),
+  flip: () => 'whoosh',
+  hit: e => (e.super || e.strength > .6 ? 'wham' : e.strength > .25 ? 'bop' : 'tap'),
   bounce: e => (e.strength > .4 ? 'bump' : null),
   bump: () => 'bump',
-  pad: e => (e.who === 0 ? (e.big ? 'powerup' : 'pop') : null),
   overtime: () => 'bell',
 };
 
@@ -342,8 +373,8 @@ function frame(now) {
     accumulator += dt;
     while ((phase === 'run' || phase === 'goal') && accumulator >= STEP) {
       const events = step(match, STEP, [input, botInput(match, 1, STEP)]);
-      input.jump = false;
-      pressed.jump = false;
+      input.jump = input.flip = false;
+      pressed.jump = pressed.flip = false;
       accumulator -= STEP;
       for (const e of events) {
         const sound = SOUNDS[e.type]?.(e);
@@ -352,7 +383,7 @@ function frame(now) {
         if (e.type === 'goal') scored(e);
         else if (e.type === 'overtime') { shout('OVERTIME', '⏱️', '#ffd43b'); notice('Tie game! The next goal wins.', 2.6); }
         else if (e.type === 'end' && phase === 'run') { setPhase('goal'); wait = 1.6; shout(match.winner === 0 ? 'YOU WIN!' : 'TIME!', '🏁'); }
-        else if (e.type === 'pad' && e.who === 0 && e.big) notice('🔥 Full boost!', 1);
+        else if (e.type === 'hit' && e.super && e.who === 0) shout('SUPER KICK!', '⭐', '#ffd43b');
       }
     }
     if (phase === 'goal' && (wait -= dt) <= 0) afterScore();
@@ -371,6 +402,7 @@ $('card1').style.setProperty('--player', COLORS[1]);
 setBuddy();
 setPhase('loading');
 $('play').disabled = true;
+$('cars').hidden = true;
 if (new URLSearchParams(location.search).has('debug')) window.__carBall = { match: () => match, phase: () => phase };
 if (!quiz.live) {
   document.documentElement.setAttribute('data-pad-standalone', '');

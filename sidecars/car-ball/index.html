@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#2f5d34">
   <title>Boost ball · Little Sprouts</title>
   <link rel="stylesheet" href="/lib/game-touch.css?v=1">
-  <link rel="stylesheet" href="./car-ball.css?v=1">
+  <link rel="stylesheet" href="./car-ball.css?v=2">
 </head>
 <body data-game-touch-canvas>
   <main aria-label="Boost ball">
@@ -16,6 +16,14 @@
       <button type="button" value="1" aria-pressed="true">1 <small>Easy</small></button>
       <button type="button" value="2" aria-pressed="false">2 <small>Harder</small></button>
       <button type="button" value="3" aria-pressed="false">3 <small>Very tough</small></button>
+    </nav>
+    <nav id="cars" aria-label="Your car" data-pad-menu data-touch-ignore hidden>
+      <button type="button" value="classic" aria-pressed="false"><span aria-hidden="true">🚗</span> <small>Classic</small></button>
+      <button type="button" value="luxury-suv" aria-pressed="false"><span aria-hidden="true">🚙</span> <small>SUV</small></button>
+      <button type="button" value="sports" aria-pressed="false"><span aria-hidden="true">🏎️</span> <small>Sports</small></button>
+      <button type="button" value="supercar" aria-pressed="false"><span aria-hidden="true">🏎️</span> <small>Supercar</small></button>
+      <button type="button" value="muscle" aria-pressed="false"><span aria-hidden="true">🚘</span> <small>Muscle</small></button>
+      <button type="button" value="buggy" aria-pressed="false"><span aria-hidden="true">🛻</span> <small>Buggy</small></button>
     </nav>
     <header id="hud" hidden>
       <div class="team" id="card0"><strong id="name0">You</strong><b id="score0">0</b></div>
@@ -26,7 +34,7 @@
       </div>
       <div class="team" id="card1"><strong id="name1">Bear</strong><b id="score1">0</b></div>
     </header>
-    <div id="boost" aria-hidden="true" hidden><span class="label">🔥 BOOST</span><span class="bar"><span id="boost-fill"></span></span><b id="boost-num">34</b></div>
+    <div id="super" role="status" hidden>⭐ Super kick ready</div>
     <p id="notice" role="status" hidden></p>
     <p id="shout" aria-live="polite" hidden><span class="icon"></span><span class="text"></span></p>
     <section id="menu" aria-labelledby="headline" data-pad-menu data-touch-ignore>
@@ -43,20 +51,21 @@
           <ul class="moves" aria-label="Buttons">
             <li><span class="big" aria-hidden="true">🚗</span><b>Drive</b><span class="chips"><kbd class="k">W A S D</kbd><kbd class="t">Stick</kbd><kbd class="p">RT · stick</kbd></span></li>
             <li><span class="big" aria-hidden="true">⬆️</span><b>Jump</b><span class="chips"><kbd class="k">Space</kbd><kbd class="t">⬆️</kbd><kbd class="p">A</kbd></span></li>
+            <li><span class="big" aria-hidden="true">🔄</span><b>Flip</b><small>for speed</small><span class="chips"><kbd class="k">F</kbd><kbd class="t">🔄</kbd><kbd class="p">X</kbd></span></li>
             <li><span class="big" aria-hidden="true">🔥</span><b>Boost</b><small>hold</small><span class="chips"><kbd class="k">Shift</kbd><kbd class="t">🔥</kbd><kbd class="p">B</kbd></span></li>
             <li><span class="big" aria-hidden="true">⚽</span><b>Ball cam</b><span class="chips"><kbd class="k">C</kbd><kbd class="t">⚽</kbd><kbd class="p">Y</kbd></span></li>
           </ul>
-          <p class="gifts">Drive over the glowing pads to fill up your boost! 🟡</p>
+          <p class="gifts">Boost never runs out. Flip into the ball to hit it extra hard! 💥</p>
           <details>
             <summary>More help</summary>
-            <p>Back up with S, the down arrow, or LT. Jump into a ball in the air to bop it. Ball cam keeps the ball on screen; Car cam looks where your car points.</p>
-            <p>A match lasts two minutes. If it's a tie, the next goal wins. In learning play, answer the question before each kickoff to start with a full tank of boost.</p>
+            <p>Back up with S, the down arrow, or LT. Flip with a direction held to dash that way, or jump and press jump again. Ball cam keeps the ball on screen; Car cam looks where your car points.</p>
+            <p>A match lasts two minutes. If it's a tie, the next goal wins. Every goal sets off a blast that throws both cars back. In learning play, answer the question before a kickoff for a super kick.</p>
           </details>
         </div>
       </div>
     </section>
     <div id="count" hidden><strong id="count-digit"></strong><span id="count-label" role="status"></span></div>
   </main>
-  <script type="module" src="./game.mjs?v=1"></script>
+  <script type="module" src="./game.mjs?v=2"></script>
 </body>
 </html>
