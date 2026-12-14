@@ -6,6 +6,10 @@ import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
 import { LIVES, MODES, POWERS, ROUNDS_TO_WIN, difficulty, givePower, makeRun, nextRound, step } from './logic.mjs?v=2';
 import { COLORS, makeView } from './view.mjs?v=2';
+import {
+  makeBrawlFriends, mirrorEvent, packBrawlSnapshot, readBrawlInput, readBrawlNext, readBrawlOver, readBrawlRound,
+  readBrawlSnapshot, readBrawlStart, roomCode,
+} from './friends.mjs?v=1';
 
 const $ = id => document.getElementById(id);
 // With no learner question from Little Sprouts (Arcade, two players, this page on its own),
@@ -22,6 +26,13 @@ let mode = 1, run = makeRun(), phase = 'loading', learning = false, two = false;
 let count = 0, goAfterCount, flashFor = 0, roundWait = 0, snapCamera = true;
 let touchDevice = isTouchDevice();
 let kinds = ['fox', 'bear'], names = ['You', 'Bear'];
+// Play with a friend: room is the connection's state. In a match the host runs the fight and
+// the guest sends its buttons (friendIn) and draws the host's snapshots.
+const idle = () => ({ x: 0, y: 0, jump: false, hit: false, special: false, dodge: false, guard: false });
+let room = {}, friendMatch = false, friendKind = 'bear', remoteInput = idle(), friendIn = idle();
+let lastPublish = -Infinity, lastInput = -Infinity, publishTimer, hostEvents = [];
+const invitedRoom = roomCode(new URLSearchParams(location.search).get('room'));
+const guest = () => friendMatch && !room.host;
 const canvas = $('world');
 const ctx = canvas.getContext('2d');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -60,9 +71,9 @@ fit();
 /** The learner's buddy comes from the saved profile; the rival is the next buddy after it (ADR 0001). */
 function setBuddy() {
   const mine = buddyKind();
-  const rival = BUDDIES[(BUDDIES.indexOf(mine) + 1) % BUDDIES.length] || 'bear';
+  const rival = friendMatch ? friendKind : BUDDIES[(BUDDIES.indexOf(mine) + 1) % BUDDIES.length] || 'bear';
   kinds = [mine, rival];
-  names = two ? ['P1', 'P2'] : ['You', rival[0].toUpperCase() + rival.slice(1)];
+  names = friendMatch ? ['You', 'Friend'] : two ? ['P1', 'P2'] : ['You', rival[0].toUpperCase() + rival.slice(1)];
 }
 function freshRun() {
   run = makeRun(mode, learning, two, (Math.random() * 2 ** 32) >>> 0);
@@ -94,6 +105,8 @@ function syncTouch() {
   $('how').toggleAttribute('data-pad', padCount() > 0);
   // Two players share one keyboard, or a controller each. Learning play stays one learner.
   $('two').hidden = learning || phase !== 'menu' || (touchDevice && !padCount());
+  // A friend on another device: Arcade only, so questions and stars stay with the learner.
+  $('friend').hidden = learning || phase !== 'menu';
 }
 addEventListener('gamepadconnected', syncTouch);
 addEventListener('gamepaddisconnected', syncTouch);
@@ -108,7 +121,9 @@ function setPhase(next) {
   resetInput();
   const live = phase === 'run';
   canvas.toggleAttribute('data-touch-ignore', !live);
-  $('menu').hidden = !['loading', 'menu', 'pause', 'win'].includes(phase);
+  $('menu').hidden = !['loading', 'menu', 'pause', 'win', 'friends'].includes(phase);
+  $('friend-room').hidden = phase !== 'friends';
+  $('play').hidden = phase === 'friends';
   $('levels').hidden = phase !== 'menu';
   $('hud').hidden = ['loading', 'menu', 'win'].includes(phase);
   $('pause').disabled = phase !== 'run' && phase !== 'count';
@@ -149,6 +164,7 @@ function powerUp(who, id) {
 }
 const DESCRIPTION = 'Bop the other buddy off the stump!';
 function home() {
+  friendMatch = false;
   two = false;
   setBuddy();
   freshRun();
@@ -180,8 +196,14 @@ async function openRound() {
     await quiz.ask({ title: '🥊 ' + label, note: 'Answer right to start the round.' });
     if (phase !== 'question') return;
   }
-  countIn(label + ' · ' + (ROUNDS_TO_WIN * 2 - 1 > run.round ? 'Bop!' : 'Last round!'), play);
+  if (friendMatch) {
+    // The friend's screen counts in with this one, from the same starting spots.
+    publish();
+    friend.send('next', { round: run.round });
+  }
+  countIn(roundLabel(run.round), play);
 }
+const roundLabel = n => 'Round ' + n + ' · ' + (ROUNDS_TO_WIN * 2 - 1 > n ? 'Bop!' : 'Last round!');
 function countIn(hint, next, seconds = 2) {
   count = seconds;
   goAfterCount = next;
@@ -198,9 +220,13 @@ function play() {
     shout('GO!', '🥊');
   }
 }
-function pause() {
+function pause(fromRoom = false) {
   if (phase !== 'run' && phase !== 'count') return;
+  // In a friend match the host pauses both screens; the guest asks it to.
+  if (friendMatch && !fromRoom && !room.host) { friend.send('pause-request'); return; }
+  if (friendMatch && !fromRoom && room.host) friend.send('pause');
   const resume = phase === 'count' ? goAfterCount : play;
+  remoteInput = idle();
   setPhase('pause');
   $('eyebrow').textContent = 'PAUSED';
   $('headline').textContent = 'Catch your breath';
@@ -209,11 +235,20 @@ function pause() {
   $('target').hidden = true;
   $('play').textContent = 'Keep playing';
   $('play').disabled = false;
-  $('play').onclick = () => countIn('Back to the brawl', resume);
+  $('play').onclick = () => {
+    if (!friendMatch) countIn('Back to the brawl', resume);
+    else if (room.host) {
+      friend.send('resume');
+      countIn('Back to the brawl', resume);
+    } else friend.send('resume-request');
+  };
   $('play').focus();
 }
 $('pause').onclick = () => pause();
-$('quit').onclick = () => home();
+$('quit').onclick = () => {
+  if (friendMatch) { friend.leave(); friendKind = 'bear'; }
+  home();
+};
 
 const DAMAGE_COLORS = [[40, '#2f7d3a'], [80, '#b45309'], [120, '#c2410c'], [Infinity, '#b91c1c']];
 const hudParts = [0, 1].map(i => ({ name: $('name' + i), damage: $('damage' + i), lives: $('lives' + i), wins: $('wins' + i), powers: $('powers' + i) }));
@@ -236,6 +271,12 @@ async function gift(e) {
   const power = POWERS[e.power];
   sfx('pop');
   if (e.bot) { powerUp(1, e.power); return; }
+  if (friendMatch) {
+    // Friend matches have no questions: a grabbed gift opens at once, on both screens.
+    givePower(run, e.who, e.power);
+    powerUp(e.who, e.power);
+    return;
+  }
   // Every power-up is behind a right answer. Only the learner's own questions count toward stars.
   setPhase('question');
   await quiz.ask({ title: (two ? names[e.who] + ' · ' : '') + power.icon + ' ' + power.name, note: 'Answer right to open the gift.' });
@@ -244,6 +285,10 @@ async function gift(e) {
   countIn(power.icon + ' ' + power.name + '!', () => { play(); powerUp(e.who, e.power); }, 1);
 }
 function roundOver(e) {
+  if (friendMatch && room.host) {
+    publish();
+    friend.send('round', { winner: e.winner, round: e.round });
+  }
   setPhase('round');
   const who = e.winner;
   notice(two ? names[who] + ' wins round ' + e.round + '!' : who === 0 ? 'You win round ' + e.round + '!' : names[1] + ' wins round ' + e.round + '.', 2);
@@ -259,20 +304,25 @@ function afterRound() {
   openRound();
 }
 function matchOver() {
+  if (friendMatch && room.host) {
+    friend.send('over', { winner: run.winner, wins: run.wins.slice(), kos: run.players.map(p => Math.min(99, p.kos)) });
+  }
   setPhase('win');
   const who = run.winner;
   const kos = run.players.map(p => p.kos);
   $('eyebrow').textContent = 'GARDEN BRAWL · ' + run.wins[0] + ' TO ' + run.wins[1];
   $('headline').textContent = two ? names[who] + ' wins the brawl!' : who === 0 ? 'You win the brawl!' : names[1] + ' wins this time';
+  const times = n => n + (n === 1 ? ' time' : ' times');
   $('description').textContent = two
-    ? 'P1 bopped P2 off ' + kos[0] + ' times, and P2 bopped P1 off ' + kos[1] + ' times.'
-    : who === 0 ? 'You bopped ' + names[1] + ' off the stump ' + kos[0] + ' times.' : 'You bopped ' + names[1] + ' off ' + kos[0] + ' times. Try again!';
+    ? 'P1 bopped P2 off ' + times(kos[0]) + ', and P2 bopped P1 off ' + times(kos[1]) + '.'
+    : who === 0 ? 'You bopped ' + names[1] + ' off the stump ' + times(kos[0]) + '.' : 'You bopped ' + names[1] + ' off ' + times(kos[0]) + '. Try again!';
   $('target').hidden = true;
   $('how').hidden = true;
   $('play').textContent = learning ? 'See my stars' : 'Play again';
   $('play').disabled = false;
   $('play').onclick = () => {
     if (learning) { $('play').disabled = true; quiz.finish(run.wins[0] + ' rounds won'); }
+    else if (friendMatch) friendPanel();
     else home();
   };
   $('play').focus();
@@ -360,7 +410,10 @@ function readInputs(pads) {
       guard: touch.down('guard'),
     }
     : null;
-  if (!two) return [merge(fromKeys[0], fromTouch, ...pads)];
+  if (!two) {
+    const mine = merge(fromKeys[0], fromTouch, ...pads);
+    return friendMatch && room.host ? [mine, remoteInput] : [mine];
+  }
   // Two controllers: one each. One controller: it is P2's, and P1 plays on the keyboard or by touch.
   if (pads.length >= 2) return [merge(fromKeys[0], fromTouch, pads[0]), merge(fromKeys[1], pads[1])];
   return [merge(fromKeys[0], fromTouch), merge(fromKeys[1], pads[0])];
@@ -383,6 +436,42 @@ const SOUNDS = {
   land: e => (e.hard ? 'thump' : null),
 };
 
+/** What a player sees and hears when something happens in the fight (both screens in a friend match). */
+function happened(e) {
+  const sound = SOUNDS[e.type]?.(e);
+  if (sound) sfx(sound);
+  view.effect(e, run);
+  if (e.type === 'ko') {
+    shout('K.O.!', '💥', '#ff7a5c');
+    notice(e.who === 0 ? (two ? 'P1 flew off!' : 'Whoops! Back you come.') : (two ? 'P2 flew off!' : 'You bopped ' + names[1] + ' off!'));
+  } else if (e.type === 'blocked') notice('The bubble blocked the bop!');
+  else if (e.type === 'guard-break') notice('Shield broke! Wait for it to grow back.');
+  else if (e.type === 'drop') notice('🎁 A gift is falling! Grab it!');
+  else if (e.type === 'sudden') notice('Tie! Sudden bonk: one life each.', 2.4);
+}
+/** The host sends the fight to the friend's screen, at most every 40 ms (the room drops faster ones). */
+function publish() {
+  clearTimeout(publishTimer);
+  if (!friendMatch || !room.host) return;
+  const wait = 40 - (performance.now() - lastPublish);
+  if (wait > 0) { publishTimer = setTimeout(publish, wait); return; }
+  friend.send('snap', packBrawlSnapshot(run, hostEvents));
+  hostEvents = [];
+  lastPublish = performance.now();
+}
+/** The guest's buttons: presses add up until the next message so none is lost. */
+function sendFriendInput(input, now) {
+  friendIn.x = input.x;
+  friendIn.y = input.y;
+  friendIn.guard = !!input.guard;
+  for (const b of BUTTONS) friendIn[b] ||= !!input[b];
+  for (const p of [...pressed, ...carry]) for (const b of BUTTONS) p[b] = false;
+  if (now - lastInput < 50) return;
+  friend.send('input', { ...friendIn });
+  lastInput = now;
+  for (const b of BUTTONS) friendIn[b] = false;
+}
+
 let last = performance.now(), accumulator = 0;
 function frame(now) {
   const dt = Math.min(.075, Math.max(0, (now - last) / 1000));
@@ -398,6 +487,10 @@ function frame(now) {
     count -= dt;
     $('count-digit').textContent = String(Math.max(1, Math.ceil(count)));
     if (count <= 0) goAfterCount();
+  } else if (phase === 'run' && guest()) {
+    // Only the host runs the fight. The guest sends its buttons and draws the snapshots.
+    sendFriendInput(readInputs(pads)[0], now);
+    accumulator = 0;
   } else if (phase === 'run') {
     const inputs = readInputs(pads);
     // A press waits until a step takes it (the short freeze after a bop skips input).
@@ -411,24 +504,18 @@ function frame(now) {
         for (const p of [...pressed, ...carry]) for (const b of BUTTONS) p[b] = false;
       }
       accumulator -= 1 / 120;
+      if (friendMatch) hostEvents.push(...events);
       for (const e of events) {
-        const sound = SOUNDS[e.type]?.(e);
-        if (sound) sfx(sound);
-        view.effect(e, run);
-        if (e.type === 'ko') {
-          shout('K.O.!', '💥', '#ff7a5c');
-          notice(e.who === 0 ? (two ? 'P1 flew off!' : 'Whoops! Back you come.') : (two ? 'P2 flew off!' : 'You bopped ' + names[1] + ' off!'));
-        } else if (e.type === 'blocked') notice('The bubble blocked the bop!');
-        else if (e.type === 'guard-break') notice('Shield broke! Wait for it to grow back.');
-        else if (e.type === 'drop') notice('🎁 A gift is falling! Grab it!');
-        else if (e.type === 'sudden') notice('Tie! Sudden bonk: one life each.', 2.4);
-        else if (e.type === 'gift') gift(e);
+        happened(e);
+        if (e.type === 'gift') gift(e);
         else if (e.type === 'round') roundOver(e);
       }
     }
+    if (friendMatch && phase === 'run' && now - lastPublish >= 60) publish();
   } else {
     accumulator = 0;
-    if (phase === 'round' && (roundWait -= dt) <= 0) afterRound();
+    // The guest waits for the host to count in the next round.
+    if (phase === 'round' && !guest() && (roundWait -= dt) <= 0) afterRound();
   }
   if (phase !== 'menu' && phase !== 'loading') paintHud();
   if (flashFor > 0 && (flashFor -= dt) <= 0) notice('', 0);
@@ -437,11 +524,165 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Play with a friend, each on their own device, through a room online or on the same Wi-Fi.
+function paintRoom() {
+  const players = room.players || [];
+  const host = !!room.host;
+  const active = !!room.active;
+  const code = room.code || '';
+  const ready = players.length === 2;
+  $('friend-status').textContent = room.status ||
+    (!active ? 'Start a room, or type a room code to join.' :
+      !room.connected ? 'Connecting to the room…' :
+      !ready ? 'Waiting for your friend…' :
+      host ? 'Your friend is here! Start the brawl when you are ready.' : 'Connected! Waiting for your friend to start.');
+  $('friend-roster').textContent = room.connected
+    ? players.map(p => p.id === room.id ? 'You' : 'Friend').join(' · ') : '';
+  for (const id of ['friend-host', 'friend-wifi-host', 'friend-wifi-join']) $(id).hidden = active;
+  $('friend-code-row').hidden = active;
+  $('friend-start').hidden = !host || !room.connected;
+  $('friend-start').disabled = !ready;
+  $('friend-wifi-add').hidden = !host || room.mode !== 'wifi-host' || ready;
+  $('friend-wifi-add').disabled = !!room.pairing;
+  const invite = new URL('index.html', location.href);
+  invite.searchParams.delete('debug');
+  invite.searchParams.set('room', code);
+  $('friend-invite-row').hidden = !code || !host || ready;
+  $('friend-invite').href = invite.href;
+  $('friend-invite').textContent = invite.href;
+  $('friend-code-show').hidden = !code || !host || ready;
+  $('friend-code-show').textContent = code ? 'Room code: ' + code.toUpperCase() : '';
+}
+function friendPanel() {
+  clearTimeout(publishTimer);
+  friendMatch = false;
+  two = false;
+  setBuddy();
+  freshRun();
+  setPhase('friends');
+  $('eyebrow').textContent = 'LITTLE SPROUTS · FRIEND BRAWL';
+  $('headline').textContent = 'Brawl a friend';
+  $('description').textContent = 'Each of you plays on your own screen.';
+  $('target').hidden = false;
+  target();
+  $('how').hidden = true;
+  paintRoom();
+}
+function startFriendRun(settings, host) {
+  friendMatch = true;
+  two = false;
+  mode = settings.mode;
+  run = makeRun(mode, false, true, settings.seed);
+  // On the guest's screen the guest is buddy 0, starting on the right where the host's buddy 1 stands.
+  if (!host) run.players.reverse();
+  view.reset();
+  snapCamera = true;
+  remoteInput = idle();
+  friendIn = idle();
+  hostEvents = [];
+  lastPublish = lastInput = -Infinity;
+  setBuddy();
+  paintHud();
+  if (host) openRound();
+  else {
+    setPhase('round');
+    notice('Get ready!');
+  }
+}
+function useSnapshot(data) {
+  const state = readBrawlSnapshot(data);
+  if (!state || state.mode !== run.mode || state.time < run.time || phase === 'win') return;
+  run.time = state.time;
+  run.clock = state.clock;
+  run.round = state.round;
+  run.wins = [state.wins[1], state.wins[0]];
+  Object.assign(run.players[0], state.players[1]);
+  Object.assign(run.players[1], state.players[0]);
+  run.shots = state.shots;
+  run.gifts = state.gifts;
+  for (const e of state.events.map(mirrorEvent)) {
+    happened(e);
+    if (e.type === 'gift') powerUp(e.who, e.power);
+  }
+}
+const friend = makeBrawlFriends({
+  kind: () => buddyKind(),
+  update(next) { room = next; if (phase === 'friends') paintRoom(); },
+  roster(players) {
+    if (friendMatch && players.length < 2) {
+      friendPanel();
+      $('friend-status').textContent = 'Your friend left. Invite them back to play again.';
+    }
+  },
+  event(data) {
+    if (!data) return;
+    if (data.t === 'hi' && BUDDIES.includes(data.kind)) {
+      friendKind = data.kind;
+      if (friendMatch) setBuddy();
+    } else if (data.t === 'start' && !room.host) {
+      const settings = readBrawlStart(data);
+      if (settings && room.players?.length === 2) startFriendRun(settings, false);
+    } else if (data.t === 'input' && room.host && friendMatch) {
+      const input = readBrawlInput(data);
+      // A press waits for the host's next step even if newer controls arrive first.
+      if (input) for (const b of BUTTONS) input[b] ||= remoteInput[b];
+      if (input) remoteInput = input;
+    } else if (data.t === 'snap' && guest()) {
+      useSnapshot(data);
+    } else if (data.t === 'round' && guest()) {
+      const result = readBrawlRound(data);
+      if (result && phase !== 'win') roundOver({ winner: 1 - result.winner, round: result.round });
+    } else if (data.t === 'next' && guest() && phase !== 'win') {
+      const next = readBrawlNext(data);
+      if (!next) return;
+      view.reset();
+      snapCamera = true;
+      countIn(roundLabel(next.round), play);
+    } else if (data.t === 'over' && guest() && phase !== 'win') {
+      const over = readBrawlOver(data);
+      if (!over) return;
+      run.done = true;
+      run.winner = 1 - over.winner;
+      run.wins = [over.wins[1], over.wins[0]];
+      run.players[0].kos = over.kos[1];
+      run.players[1].kos = over.kos[0];
+      matchOver();
+    } else if (data.t === 'pause-request' && room.host && friendMatch) pause();
+    else if (data.t === 'pause' && guest()) pause(true);
+    else if (data.t === 'resume-request' && room.host && friendMatch && phase === 'pause') $('play').click();
+    else if (data.t === 'resume' && guest() && phase === 'pause') countIn('Back to the brawl', play);
+  },
+  lost() { if (friendMatch || phase === 'friends') friendPanel(); },
+});
+$('friend').onclick = friendPanel;
+$('friend-host').onclick = () => friend.host();
+$('friend-wifi-host').onclick = () => friend.hostWifi();
+$('friend-wifi-join').onclick = () => friend.guestWifi();
+$('friend-wifi-add').onclick = () => friend.add();
+$('friend-join').onclick = () => {
+  const code = roomCode($('friend-code').value.trim().toLowerCase());
+  if (code) friend.join(code);
+  else $('friend-status').textContent = 'Type the four-letter room code from your friend.';
+};
+$('friend-start').onclick = () => {
+  if (!room.host || room.players?.length !== 2) return;
+  const settings = { mode, seed: (Math.random() * 0x100000000) >>> 0 };
+  friend.send('start', settings);
+  startFriendRun(settings, true);
+};
+$('friend-back').onclick = () => { friend.leave(); friendKind = 'bear'; home(); };
+$('friend-copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('friend-invite').href);
+    $('friend-status').textContent = 'Invite link copied!';
+  } catch { $('friend-status').textContent = 'Copy the invite address shown above.'; }
+};
+
 for (const i of [0, 1]) $('card' + i).style.setProperty('--player', COLORS[i]);
 setBuddy();
 setPhase('loading');
 $('play').disabled = true;
-if (new URLSearchParams(location.search).has('debug')) window.__brawl = { run: () => run, phase: () => phase };
+if (new URLSearchParams(location.search).has('debug')) window.__brawl = { run: () => run, phase: () => phase, room: () => room };
 if (!quiz.live) {
   document.documentElement.setAttribute('data-pad-standalone', '');
   void import('../../lib/pad.js?v=offline4');
@@ -449,5 +690,9 @@ if (!quiz.live) {
 quiz.ready().then(ready => {
   learning = ready;
   home();
+  if (invitedRoom && !learning) {
+    friendPanel();
+    friend.join(invitedRoom);
+  }
 });
 requestAnimationFrame(frame);
