@@ -436,43 +436,17 @@ export function registerRound(rt) {
       g.world = ['moon', 'mars', 'earth'][l - 1];
       g.place = ['the Moon', 'Mars', 'Earth'][l - 1];
       // "Shoot again" on the shootout result goes straight to a new round, past the start card.
-      if (rt.moonNext && !g.shootout && !g.classic) g.shootout = rt.moonNext;
+      if (rt.moonNext && !g.shootout) g.shootout = rt.moonNext;
       rt.moonNext = '';
-      if (!g.shootout && !g.classic) {
-        // The start card: the 2-minute shootout, practice, or the classic answer-then-shoot round.
-        g.phase = 'ready';
-        g.subject = null;
-        g.math = null;
-        g.target = '';
-        g.prompt = 'Moon shot. How do you want to play?';
-        g.options = [];
-        g.show = '';
-        g.render = x => esc(String(x));
-      } else if (g.shootout) {
-        g.phase = 'play';
-        g.subject = null;
-        g.math = null;
-        g.target = '';
-        g.prompt = g.shootout === 'timed' ? 'Score all you can in 2 minutes.' : 'Practice your shots. No clock.';
-        g.options = [];
-        g.show = '';
-        g.render = x => esc(String(x));
-      } else if (g.freePlay) {
-        g.math = null;
-        g.target = '';
-        g.prompt = `Shoot on ${g.place}.`;
-        g.options = [];
-        g.show = '';
-        g.render = x => esc(String(x));
-      } else if (g.subject === 'words') {
-        const words = rt.wordList();
-        const count = laneCount(l, words.length);
-        g.math = null;
-        g.target = rt.pick(words);
-        g.prompt = `Pick the word ${g.target}, then take your shot.`;
-        g.options = rt.shuffle(words.filter(w => w !== g.target)).slice(0, Math.max(0, count - 1)).concat(g.target);
-        g.render = x => esc(x);
-      } else loadScreenMath(g, l);
+      // Moon shot is the 2-minute shootout, or practice with no clock. The start card picks one.
+      g.phase = g.shootout ? 'play' : 'ready';
+      g.subject = null;
+      g.math = null;
+      g.target = '';
+      g.prompt = !g.shootout ? 'Two minutes, or practice?' : g.shootout === 'timed' ? 'Score all you can in 2 minutes.' : 'Practice your shots. No clock.';
+      g.options = [];
+      g.show = '';
+      g.render = x => esc(String(x));
     }
     if (g.mode === 'hoop') {
       g.points ??= 0;

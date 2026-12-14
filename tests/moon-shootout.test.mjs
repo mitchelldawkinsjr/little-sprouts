@@ -8,11 +8,14 @@ import {
 
 const seq = (...values) => { let i = 0; return () => values[i++ % values.length]; };
 
-test('Moon shot shootout: far shots are worth 3, near shots 2', () => {
-  assert.equal(shotValue(0.1), 3);
-  assert.equal(shotValue(SHOOTOUT.farLine), 3);
-  assert.equal(shotValue(0.3), 2);
-  assert.equal(shotValue(0.46), 2);
+test('Moon shot shootout: the farther the shot, the more it is worth (2, 3 or 4)', () => {
+  const [three, four] = SHOOTOUT.zones;
+  assert.equal(shotValue(0.45), 2);
+  assert.equal(shotValue(three), 3);
+  assert.equal(shotValue(0.28), 3);
+  assert.equal(shotValue(four), 4);
+  assert.equal(shotValue(0.1), 4);
+  assert.ok(four < three, 'the deep line is farther from the hoop');
 });
 
 test('Moon shot shootout: makes in a row raise the multiplier, a swish adds one, and it stops at 10', () => {
@@ -26,15 +29,16 @@ test('Moon shot shootout: ball spots stay on the court for each level and move a
   for (const level of [1, 2, 3]) {
     for (let i = 0; i < 200; i++) {
       const x = pickSpot(Math.random, level);
-      assert.ok(x >= 0.07 && x <= 0.46, `level ${level} spot ${x}`);
-      if (level === 1) assert.ok(x > SHOOTOUT.farLine, 'level 1 keeps the ball inside the far line');
+      assert.ok(x >= 0.07 && x <= 0.5, `level ${level} spot ${x}`);
+      if (level === 1) assert.ok(x > SHOOTOUT.zones[1], 'level 1 stays inside the deep line');
     }
   }
-  // Only level 2 and up reach behind the far line.
-  assert.ok(pickSpot(() => 0, 3) < SHOOTOUT.farLine);
-  assert.ok(pickSpot(() => 0, 1) > SHOOTOUT.farLine);
+  // Level 1 reaches 2- and 3-point spots; only level 2 and up reach the 4-point zone.
+  assert.equal(shotValue(pickSpot(() => 0, 1)), 3);
+  assert.equal(shotValue(pickSpot(() => 0.999, 1)), 2);
+  assert.equal(shotValue(pickSpot(() => 0, 3)), 4);
   const prev = 0.3;
-  const next = pickSpot(() => (0.3 - 0.26) / (0.46 - 0.26), 1, prev);
+  const next = pickSpot(() => (0.3 - 0.22) / (0.5 - 0.22), 1, prev);
   assert.ok(Math.abs(next - prev) >= 0.06, `moved from ${prev} to ${next}`);
 });
 
@@ -52,7 +56,7 @@ test('Moon shot shootout: a two-minute round scores by distance times the streak
   run.shoot();
   assert.equal(run.make({ x: 0.4 }).points, 2);
   run.shoot();
-  assert.equal(run.make({ x: 0.1 }).points, 6, 'a far shot at 2x');
+  assert.equal(run.make({ x: 0.1 }).points, 8, 'a deep shot (4) at 2x');
   run.shoot();
   const swish = run.make({ x: 0.4, clean: true });
   assert.equal(swish.points, 6, 'a near shot at 3x');
@@ -62,7 +66,7 @@ test('Moon shot shootout: a two-minute round scores by distance times the streak
   assert.equal(run.state.mult, 1);
   assert.equal(run.state.streak, 0);
   assert.equal(run.state.bestStreak, 3);
-  assert.equal(run.state.score, 14);
+  assert.equal(run.state.score, 16);
   assert.equal(run.state.makes, 3);
   assert.equal(run.state.shots, 4);
 });
@@ -175,7 +179,7 @@ test('Moon shot shootout: the device high scores keep each player’s best and s
   assert.ok(shootoutBoard(Array.from({ length: 20 }, (_, i) => ({ name: `P${i}`, score: i })), { name: 'Z', score: 3 }).list.length <= SHOOTOUT.board);
 });
 
-test('Moon shot shootout: the host offers the shootout, keeps the classic round, and grades only shootout questions', () => {
+test('Moon shot: only the 2-minute game and practice remain, and the host grades only shootout questions', () => {
   const mounts = readFileSync(new URL('../app/mounts.mjs', import.meta.url), 'utf8');
   const round = readFileSync(new URL('../app/round.mjs', import.meta.url), 'utf8');
   const host = readFileSync(new URL('../app/moon-shootout.mjs', import.meta.url), 'utf8');
@@ -183,24 +187,38 @@ test('Moon shot shootout: the host offers the shootout, keeps the classic round,
   const bundle = readFileSync(new URL('../tools/build/bundle.mjs', import.meta.url), 'utf8');
   assert.match(mounts, /\.outerHTML = m\.moonReadyBody\(rt, g\)/);
   assert.match(mounts, /m\.startMoonShootout\(rt, g\)/);
-  assert.match(mounts, /armShot\(b\)/, 'the classic answer-then-shoot round is still there');
+  assert.doesNotMatch(mounts + host, /armShot|moonClassic|g\.classic/, 'the answer-then-shoot round is gone');
   assert.match(round, /g\.mode === 'lunar' && g\.shootout\)[\s\S]{0,80}if \(!g\.asking\) return;/);
   assert.match(host, /id="moonTimed"/);
   assert.match(host, /id="moonPractice"/);
-  assert.match(host, /id="moonClassic"/);
+  assert.ok(host.indexOf('id="moonTimed"') < host.indexOf('id="moonPractice"'), 'the 2-minute game comes first');
+  assert.match(host, /\$\('#moonTimed'\)\?\.focus\(\)/, 'the 2-minute game is the default pick');
+  assert.doesNotMatch(round, /lunar[^\n]*freePlay[^\n]*words/);
   assert.match(host, /D\.applyRound\(rt\.p\(\), 'lunar'/);
-  for (const hook of ['nextSpot', 'onReady', 'setHud', 'setGolden', 'farLine', 'get busy']) assert.ok(court.includes(hook), `court has ${hook}`);
+  for (const hook of ['nextSpot', 'onReady', 'setHud', 'setGolden', 'drawCourt', 'zones', 'valueOf', 'get busy']) assert.ok(court.includes(hook), `court has ${hook}`);
   // The shootout loads on demand and stays out of the app bundle, which is near its size budget.
   assert.match(mounts, /import\('\.\/moon-shootout\.mjs\?v=/);
   assert.doesNotMatch(mounts + round, /from '\.\/moon-shootout\.mjs/);
   assert.match(bundle, /\/app\/moon-shootout\.mjs/);
-  // The court loads on demand too, for the classic round and the shootout alike.
+  // The court loads on demand too.
   assert.match(mounts, /import\('\.\.\/games\/lunar\.js\?v=/);
   assert.doesNotMatch(mounts, /from '\.\.\/games\/lunar\.js/);
   assert.match(bundle, /\/games\/lunar\.js/);
   // It takes the app's own court and helpers, so no second copy of them loads.
   assert.doesNotMatch(host, /from '\.\.\/(games\/lunar\.js|logic\.mjs)|from '\.\/runtime/);
-  assert.match(mounts, /m\.use\(\{ applyRound, mountLunar: court\.mountLunar, esc \}\)/);
+  assert.match(mounts, /m\.use\(\{ applyRound, mountLunar: court\.mountLunar, esc, sfx \}\)/);
+});
+
+test('Moon shot: a basketball court with distance lines, shared game sounds, and a full-screen stage', () => {
+  const host = readFileSync(new URL('../app/moon-shootout.mjs', import.meta.url), 'utf8');
+  const helpers = readFileSync(new URL('../app/helpers.mjs', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  assert.match(host, /court: true,\s*zones: SHOOTOUT\.zones/);
+  assert.match(host, /sound: false/, 'the court\'s own beeps are off so sounds do not double up');
+  for (const kind of ['whoosh', 'swish', 'sparkle', 'powerup', 'drop', 'bell']) assert.match(host, new RegExp(`D\\.sfx\\?\\.\\('${kind}'\\)`), `plays ${kind}`);
+  const own = helpers.match(/OWN_AUDIO = new Set\(\[([^\]]*)\]/);
+  assert.ok(own && !own[1].includes("'lunar'"), 'Moon shot uses the shared game sounds');
+  assert.match(css, /body:has\(\.playtop\) #arcade \.lj-stage\{flex:1;height:auto/);
 });
 
 test('Moon shot shootout: same seed, same spots', () => {

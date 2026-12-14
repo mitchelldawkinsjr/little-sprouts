@@ -16,17 +16,18 @@ export const SHOOTOUT = Object.freeze({
   saverAt: 3,
   // A ball let go before the buzzer that drops after it.
   buzzerBonus: 5,
-  // Ball spots are a fraction of the court width. Spots left of the line are worth 3.
-  farLine: 0.24,
+  // Ball spots are a fraction of the court width, with the hoop at about 0.68. Each line a shot
+  // starts behind adds a point: 2 up close, 3 behind the first line, 4 behind the deep line.
+  zones: Object.freeze([0.34, 0.2]),
   board: 8
 });
 
-// Level 1 stays inside the far line; levels 2 and 3 reach behind it.
-const SPOTS = [[0.26, 0.46], [0.14, 0.46], [0.07, 0.46]];
+// Spots move all over the court. Level 1 reaches the 3-point line; levels 2 and 3 go deep.
+const SPOTS = [[0.22, 0.5], [0.12, 0.5], [0.07, 0.5]];
 
-/** Points for one make before the multiplier: 3 from behind the far line, 2 inside it. */
-export function shotValue(x, line = SHOOTOUT.farLine) {
-  return Number(x) <= line ? 3 : 2;
+/** Points for one make before the multiplier: farther shots score more (2, 3 or 4). */
+export function shotValue(x, zones = SHOOTOUT.zones) {
+  return 2 + zones.filter(line => Number(x) <= line).length;
 }
 
 /** The multiplier after a make: one more for every make in a row, one extra for a clean swish. */
@@ -36,8 +37,8 @@ export function nextMultiplier(mult, clean, max = SHOOTOUT.maxMult) {
 }
 
 /**
- * A random spot for the next ball. Level 1 keeps the ball close; higher levels reach back
- * behind the far line. A new spot is never right on top of the last one.
+ * A random spot for the next ball, anywhere on the level's part of the court.
+ * A new spot is never right on top of the last one.
  */
 export function pickSpot(rng = Math.random, level = 1, prev = null) {
   const [lo, hi] = SPOTS[Math.min(3, Math.max(1, level | 0)) - 1];
@@ -97,7 +98,7 @@ export function createShootout({ ask = true, seconds = SHOOTOUT.seconds, rules =
      * `late` a ball let go before the buzzer that dropped after it.
      */
     make({ x = 0.4, clean = false, late = false } = {}) {
-      const base = shotValue(x, R.farLine);
+      const base = shotValue(x, R.zones);
       const gold = s.golden ? 2 : 1;
       const points = base * s.mult * gold + (late ? R.buzzerBonus : 0);
       const used = s.mult;
