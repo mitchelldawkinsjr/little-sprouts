@@ -18,7 +18,7 @@ import { speechFailureText } from '../lib/parent-ui.mjs?v=structure2';
 import { allowGameSounds, gameSound, sfx } from '../lib/game-sound.mjs?v=audio2';
 
 // These games play their own sounds and music, so the host adds none.
-const OWN_AUDIO = new Set(['lunar', 'rally', 'bike', 'paint', 'roll', 'grass', 'dash', 'boss', 'cabin', 'glow', 'range', 'blocks', 'skybound', 'fishing', 'inkwave', 'station', 'deliveries', 'sketchbook', 'paint-rivals']);
+const OWN_AUDIO = new Set(['rally', 'bike', 'paint', 'roll', 'grass', 'dash', 'boss', 'cabin', 'glow', 'range', 'blocks', 'skybound', 'fishing', 'inkwave', 'station', 'deliveries', 'sketchbook', 'paint-rivals']);
 
 export function registerHelpers(rt) {
   Object.assign(rt, {

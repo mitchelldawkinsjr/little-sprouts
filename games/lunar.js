@@ -21,7 +21,11 @@
  *   spot: 0.32,           where the ball sits, as a fraction of the court width
  *   nextSpot(prev) {},    a new spot for the ball after every shot
  *   fast: true,           the next ball is ready as soon as a shot is decided
- *   farLine: 0.24,        draw a far-shot mark on the ground at this fraction
+ *   court: true,          draw a basketball court floor in place of the rocky ground
+ *   zones: [0.34, 0.2],   distance lines on the court, as fractions of the width
+ *   valueOf(x) {},        points for a make from spot x, shown on the ball's spot
+ *   fit: 340,             scale the court to this many units tall, so a bigger screen shows a
+ *                         bigger court with the same shot (no wider than 520 units across)
  *   onReady() {},         the ball is back home and can be shot
  *   game.setHud([{ label, value, hot }]) replaces the Score/Shots/Streak cells
  *   game.setGolden(on)    paints the next ball gold
@@ -173,7 +177,8 @@ export function mountLunar(root, opt = {}) {
     reduced: !!opt.reduced, clock: 0, hold: false, audio: null,
     rock: { x: 0, y: 0, r: 16, on: false },
     spot: spotOf(opt.spot), fired: false, touch: { rim: false, board: false },
-    golden: false, customHud: false, farLine: Number(opt.farLine) || 0
+    golden: false, customHud: false, court: !!opt.court,
+    zones: Array.isArray(opt.zones) ? opt.zones.map(Number).filter(n => n > 0 && n < 1) : [], k: 1
   };
   const shotInfo = () => ({
     score: state.score, shots: state.shots, streak: state.streak,
@@ -315,11 +320,14 @@ export function mountLunar(root, opt = {}) {
   function resize() {
     const rect = stage.getBoundingClientRect();
     state.dpr = Math.min(devicePixelRatio || 1, 2);
-    state.w = Math.max(1, rect.width);
-    state.h = Math.max(1, rect.height);
-    canvas.width = Math.floor(state.w * state.dpr);
-    canvas.height = Math.floor(state.h * state.dpr);
-    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    const fit = Number(opt.fit) || 0;
+    // With fit, the court keeps the same shape in units and is drawn bigger, so a shot feels the same.
+    state.k = fit && rect.height > 0 ? Math.min(rect.height / fit, rect.width / 520) || 1 : 1;
+    state.w = Math.max(1, rect.width / state.k);
+    state.h = Math.max(1, rect.height / state.k);
+    canvas.width = Math.floor(rect.width * state.dpr);
+    canvas.height = Math.floor(rect.height * state.dpr);
+    ctx.setTransform(state.dpr * state.k, 0, 0, state.dpr * state.k, 0, 0);
     layout();
     state.stars = Array.from({ length: 48 }, () => ({ x: Math.random() * state.w, y: Math.random() * state.h * 0.7, r: Math.random() * 1.3 + 0.3, a: Math.random() * 0.6 + 0.2, tw: Math.random() * 6 }));
     state.craters = Array.from({ length: 9 }, () => ({ x: Math.random() * state.w, y: state.h * 0.84 + Math.random() * state.h * 0.12, rx: 16 + Math.random() * 36, ry: 5 + Math.random() * 10 }));
@@ -353,7 +361,7 @@ export function mountLunar(root, opt = {}) {
 
   function pos(e) {
     const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { x: (e.clientX - r.left) / state.k, y: (e.clientY - r.top) / state.k };
   }
   function onDown(e) {
     if (dead || state.flying || state.resetArmed) return;
@@ -631,6 +639,87 @@ export function mountLunar(root, opt = {}) {
     if (id === 'saturn') rings(cx, cy, r, 'front');
   }
 
+  // A hardwood court laid on the world's ground: planks, the painted lane under the hoop, the
+  // distance lines (each one a point more) and a ring where the ball waits, with what it is worth.
+  function drawCourt(floor) {
+    const { w, h } = state;
+    const pole = state.hoopBaseX + state.hoop.rimW / 2 + 26;
+    const deep = h - floor;
+    const wood = ctx.createLinearGradient(0, floor, 0, h);
+    wood.addColorStop(0, '#b97a3f');
+    wood.addColorStop(1, '#8a5528');
+    ctx.fillStyle = wood;
+    ctx.fillRect(0, floor - 6, w, deep + 6);
+    ctx.strokeStyle = '#6e421c55';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 5; i++) {
+      const y = floor - 6 + (deep + 6) * (i / 5);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    for (let x = 0; x < w + 20; x += 46) {
+      ctx.beginPath();
+      ctx.moveTo(x, floor - 6);
+      ctx.lineTo(x - 18, h);
+      ctx.stroke();
+    }
+    const mid = floor + deep * 0.42;
+    // The lane: a painted box from the hoop out toward the shooter.
+    const laneX = state.w * 0.5;
+    ctx.fillStyle = '#c4452f88';
+    ctx.fillRect(laneX, floor - 2, pole - laneX, deep * 0.84);
+    ctx.strokeStyle = '#fff6e8d0';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(laneX, floor - 2, pole - laneX, deep * 0.84);
+    ctx.beginPath();
+    ctx.ellipse(laneX, mid, deep * 0.32, deep * 0.4, 0, Math.PI / 2, Math.PI * 1.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, floor - 4);
+    ctx.lineTo(w, floor - 4);
+    ctx.stroke();
+    // Distance lines across the floor. A shot from behind a line is worth the number on it.
+    ctx.textAlign = 'center';
+    state.zones.slice().sort((a, b) => b - a).forEach((line, i) => {
+      const x = w * line;
+      ctx.strokeStyle = i ? '#ffd166' : '#fff6e8';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x, floor - 4);
+      ctx.lineTo(x - deep * 0.3, h);
+      ctx.stroke();
+      ctx.fillStyle = i ? '#ffd166' : '#fff6e8';
+      ctx.font = `800 ${Math.round(Math.max(13, deep * 0.24))}px Outfit, Inter, sans-serif`;
+      ctx.fillText(String(3 + i), x - deep * 0.3 - 14, h - deep * 0.1);
+    });
+    // The ball's spot: a ring on the floor and what a make from here is worth.
+    const value = opt.valueOf ? opt.valueOf(state.spot) : 0;
+    const sx = state.ball.homeX;
+    ctx.fillStyle = '#ffffff30';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(sx, floor + 2, R.ballR * 2.1, R.ballR * 0.7, 0, 0, 6.28);
+    ctx.fill();
+    ctx.stroke();
+    if (value) {
+      const by = floor + deep * 0.62;
+      const r = Math.max(14, deep * 0.2);
+      ctx.fillStyle = value >= 4 ? '#ffd166' : value >= 3 ? '#7ed7ef' : '#fff6e8';
+      ctx.beginPath();
+      ctx.arc(sx, by, r, 0, 6.28);
+      ctx.fill();
+      ctx.fillStyle = '#2b1a0c';
+      ctx.font = `800 ${Math.round(r * 1.1)}px Outfit, Inter, sans-serif`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(value), sx, by + 1);
+      ctx.textBaseline = 'alphabetic';
+    }
+    ctx.textAlign = 'start';
+  }
+
   function draw() {
     const [c0, c1, c2] = state.sky;
     const bg = ctx.createLinearGradient(0, 0, 0, state.h);
@@ -652,35 +741,21 @@ export function mountLunar(root, opt = {}) {
     const size = { jupiter: 0.11, saturn: 0.095, neptune: 0.08, uranus: 0.08, earth: 0.072, venus: 0.07, mars: 0.062, moon: 0.058, mercury: 0.052, pluto: 0.045 }[body.id] || 0.06;
     world(body, state.w * 0.78, state.h * 0.16, Math.min(state.w * size, body.id === 'jupiter' ? 92 : 74));
     const floor = state.h * 0.82;
-    ctx.fillStyle = '#3a342c';
-    ctx.beginPath();
-    ctx.moveTo(0, floor);
-    ctx.quadraticCurveTo(state.w * 0.4, floor - 16, state.w, floor - 4);
-    ctx.lineTo(state.w, state.h);
-    ctx.lineTo(0, state.h);
-    ctx.fill();
-    ctx.fillStyle = '#4a4338';
-    for (const c of state.craters) {
+    if (state.court) drawCourt(floor);
+    else {
+      ctx.fillStyle = '#3a342c';
       ctx.beginPath();
-      ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, 6.28);
+      ctx.moveTo(0, floor);
+      ctx.quadraticCurveTo(state.w * 0.4, floor - 16, state.w, floor - 4);
+      ctx.lineTo(state.w, state.h);
+      ctx.lineTo(0, state.h);
       ctx.fill();
-    }
-    if (state.farLine) {
-      // The far-shot mark: shots from left of it are worth more.
-      const lx = state.w * state.farLine;
-      ctx.strokeStyle = '#ffb14a99';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 7]);
-      ctx.beginPath();
-      ctx.moveTo(lx, floor + 2);
-      ctx.lineTo(lx, floor - 26);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#ffb14a';
-      ctx.font = '800 15px Outfit, Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('3', lx, floor - 32);
-      ctx.textAlign = 'start';
+      ctx.fillStyle = '#4a4338';
+      for (const c of state.craters) {
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, 6.28);
+        ctx.fill();
+      }
     }
     const h = state.hoop;
     ctx.strokeStyle = '#8a93a8';

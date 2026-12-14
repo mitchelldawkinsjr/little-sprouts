@@ -1,15 +1,15 @@
 /**
  * Moon shot shootout: the host side of the 2-minute high-score round.
  *
- * The court is games/lunar.js with its classic pull-back shot, worlds and drifting hoop.
+ * The court is games/lunar.js with its pull-back shot, drawn as a basketball court whose spot moves.
  * The rules (clock, spots, multiplier, question timing, high scores) are logic/shootout.mjs.
  * This file joins them to the app: the start card, the HUD, the bonus-ball questions,
  * learning stars and the result screen.
  */
-import { SHOOTOUT, createShootout, pickSpot, clockText, shootoutBoard, shootoutStandings } from '../logic/shootout.mjs?v=shoot1';
+import { SHOOTOUT, createShootout, pickSpot, clockText, shotValue, shootoutBoard, shootoutStandings } from '../logic/shootout.mjs?v=court1';
 
 // This file loads on its own when Moon shot starts, so it stays out of the app bundle. The app's own
-// applyRound, mountLunar and esc come in through use(), so nothing the bundle already has loads twice.
+// applyRound, mountLunar, esc and sfx come in through use(), so nothing the bundle already has loads twice.
 const D = {};
 export function use(deps) { Object.assign(D, deps); }
 const $ = s => document.querySelector(s);
@@ -42,30 +42,24 @@ function myBest(rt) {
   return shootoutStandings(loadMoonBoard(), 1000).find(row => row.name.toLowerCase() === mine)?.score || 0;
 }
 
-/** The start card: how the shootout scores, the device's high scores, and the three ways to play. */
+/** The start card: two big buttons (the 2-minute game first) and this player's best score. */
 export function moonReadyBody(rt, g) {
-  const learn = !g.freePlay;
-  const ask = learn
-    ? `<p>Every few shots a bonus ball comes up. Answer it right for ${SHOOTOUT.bonusSeconds} more seconds and a golden ball worth double. Miss with a ${SHOOTOUT.saverAt}× streak or more, and a question can save it.</p>`
-    : '';
-  return `<div class="moon-ready"><p class="hint">Shooting on ${esc(g.place)}.</p>`
-    + `<p>The ball jumps to a new spot after every shot. ${g.level >= 2 ? 'Shots from behind the orange 3 mark are worth 3, the rest are worth 2. ' : 'Every make is worth 2. '}Makes in a row raise your multiplier, up to 10×, and a clean swish adds one more. A miss starts it over.</p>`
-    + ask
-    + `<p class="hint">High scores on this device</p>${boardHtml(rt, shootoutStandings(loadMoonBoard()))}`
-    + `<div class="moon-modes"><button class="primary" id="moonTimed">Start the 2-minute shootout →</button> <button class="quiet" id="moonPractice">Practice, no clock</button> <button class="quiet" id="moonClassic">${learn ? 'Answer, then shoot' : 'Free shooting'}</button></div></div>`;
+  const best = myBest(rt);
+  return '<div class="moon-ready"><div class="moon-picks">'
+    + '<button class="moon-pick moon-go" id="moonTimed" aria-label="Play the 2-minute game"><span class="moon-pic" aria-hidden="true">⏱️</span><b>2:00</b><span>Play</span></button>'
+    + '<button class="moon-pick" id="moonPractice" aria-label="Practice with no clock"><span class="moon-pic" aria-hidden="true">🏀</span><b>Practice</b><span>No clock</span></button>'
+    + `</div>${best ? `<p class="moon-best"><span aria-hidden="true">🏆</span> Best <b>${best}</b></p>` : ''}</div>`;
 }
 
 /** Wire the start card buttons. Each choice reloads the round in that way of playing. */
 export function wireMoonReady(rt, g) {
   const pick = how => () => {
     if (rt.game !== g) return;
-    if (how === 'classic') g.classic = true;
-    else g.shootout = how;
+    g.shootout = how;
     rt.question();
   };
   if ($('#moonTimed')) $('#moonTimed').onclick = pick('timed');
   if ($('#moonPractice')) $('#moonPractice').onclick = pick('practice');
-  if ($('#moonClassic')) $('#moonClassic').onclick = pick('classic');
   $('#moonTimed')?.focus();
 }
 
@@ -103,20 +97,24 @@ export function startMoonShootout(rt, g) {
     hud: true,
     motion: g.level >= 3 ? 'trick' : g.level >= 2 ? 'sway' : 'still',
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
-    sound: rt.data.sound,
+    // The court's own beeps are off; the shared game sounds below follow the app's sound setting.
+    sound: false,
     reset: false,
     aimToggle: false,
     keys: false,
     fast: true,
     spot: g.spot || pickSpot(Math.random, g.level),
     nextSpot: prev => (g.spot = pickSpot(Math.random, g.level, prev)),
-    // Level 1 shots all start inside the far line, so the mark only shows when it matters.
-    farLine: g.level >= 2 ? SHOOTOUT.farLine : 0,
+    court: true,
+    zones: SHOOTOUT.zones,
+    valueOf: x => shotValue(x),
+    fit: 340,
     locked: !!g.asking || run.state.over,
     lockedHint: g.asking ? 'Answer the bonus ball' : 'Time',
     onShot() {
       if (rt.game !== g) return;
       run.shoot();
+      D.sfx?.('whoosh');
       paint();
     },
     onSwish(info) {
@@ -129,6 +127,12 @@ export function startMoonShootout(rt, g) {
       const line = `${why} +${r.points}.${r.mult >= 3 ? ` ${r.mult}× streak.` : ''}`;
       feedback(line);
       if (late || r.golden) rt.say(why);
+      // A swish for every make, a sparkle as a streak builds, and a jingle at 5× and 10×.
+      D.sfx?.('swish');
+      const now = run.state.mult;
+      const big = (r.mult < 5 && now >= 5) || (r.mult < SHOOTOUT.maxMult && now >= SHOOTOUT.maxMult);
+      if (late || big) setTimeout(() => D.sfx?.('powerup'), 180);
+      else if (r.golden || (now >= 3 && now > r.mult)) setTimeout(() => D.sfx?.('sparkle'), 180);
       paint();
     },
     onBrick() {
@@ -136,6 +140,7 @@ export function startMoonShootout(rt, g) {
       const r = run.miss();
       court.setGolden(false);
       g.pendingAsk = r.ask;
+      D.sfx?.('drop');
       feedback(r.ask === 'saver' ? `Missed! Answer to keep your ${r.lost}× streak.` : r.lost > 1 ? 'Missed. Back to 1×.' : 'Missed. Try the next spot.');
       paint();
     },
@@ -168,6 +173,7 @@ export function startMoonShootout(rt, g) {
 function buzzer(rt, g) {
   g.buzzer = true;
   rt.lunarCourt?.lock({ soft: true });
+  D.sfx?.('bell');
   // Shown, not spoken: the result says the score a moment later.
   const el = $('#feedback');
   if (el) el.textContent = 'Buzzer!';
