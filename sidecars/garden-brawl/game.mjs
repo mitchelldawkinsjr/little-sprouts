@@ -93,7 +93,7 @@ addEventListener('gamepaddisconnected', syncTouch);
 function resetInput() {
   keys.clear();
   touch.reset();
-  for (const p of pressed) p.jump = p.hit = p.special = p.dodge = false;
+  for (const p of [...pressed, ...carry]) p.jump = p.hit = p.special = p.dodge = false;
 }
 function setPhase(next) {
   phase = next;
@@ -261,6 +261,7 @@ const ALL = new Set(Object.values(KEYS).flat().flatMap(set => Object.values(set)
 const keys = new Set();
 // Buttons pressed since the last physics step, per player.
 const pressed = [{}, {}];
+const carry = [{}, {}];
 const any = codes => codes.some(k => keys.has(k));
 const keySets = () => (two ? KEYS.two : KEYS.solo);
 addEventListener('keydown', event => {
@@ -341,11 +342,16 @@ function frame(now) {
     if (count <= 0) goAfterCount();
   } else if (phase === 'run') {
     const inputs = readInputs(pads);
+    // A press waits until a step takes it (the short freeze after a bop skips input).
+    inputs.forEach((input, i) => { for (const b of BUTTONS) carry[i][b] = input[b] ||= carry[i][b]; });
     accumulator += dt;
     while (phase === 'run' && accumulator >= 1 / 120) {
+      const frozen = run.stop > 0;
       const events = step(run, 1 / 120, inputs);
-      for (const input of inputs) for (const b of BUTTONS) input[b] = false;
-      for (const p of pressed) for (const b of BUTTONS) p[b] = false;
+      if (!frozen) {
+        for (const input of inputs) for (const b of BUTTONS) input[b] = false;
+        for (const p of [...pressed, ...carry]) for (const b of BUTTONS) p[b] = false;
+      }
       accumulator -= 1 / 120;
       for (const e of events) {
         if (SOUNDS[e.type] && !(e.type === 'land' && !e.hard)) sfx(SOUNDS[e.type]);
