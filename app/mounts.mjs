@@ -45,7 +45,6 @@ import {
 import { canSpeak } from '../lib/speech.js?v=offline4';
 import { makePlayFullscreen } from '../lib/play-fullscreen.mjs';
 import { mountCatch, mountLanes, mountRace, mountRocket, pokeRocket, stopArcade } from '../games/arcade.js?v=gear2-sfx1-h1';
-import { mountLunar } from '../games/lunar.js?v=moon-board2';
 import { mountHoop, stopHoop } from '../games/hoop.js?v=hoop-trio-r2-sfx1';
 import { lightMarkSlots, mountLight, stopLight } from '../games/light.js?v=light-pace-icons-sfx1';
 import { mountHook, stopHook } from '../games/hook.js?v=ask-first2-r2-sfx1';
@@ -130,6 +129,7 @@ export function registerMounts(rt) {
     prepareSort,
     prepareMerge,
     stopLunar,
+    answerMoonShootout: (ok, b) => rt.moonMod?.then(m => m.answerMoonShootout(rt, ok, b)),
     clearLight,
     clearTimers,
     laneDriveSpeed,
@@ -392,7 +392,30 @@ export function registerMounts(rt) {
   function shelfPanel(available, openId, nextId) {
     return shelfPanelHtml(available, openId, nextId, gameCard, rt.homeSort || 'featured');
   }
+  // Moon shot's court (games/lunar.js) and its shootout (app/moon-shootout.mjs) load the first time they
+  // are needed, like Garden chase's 3D view, so the app bundle stays inside its size budget. Both are in
+  // the offline pack like every game file.
+  function loadCourt() {
+    rt.courtMod ??= import('../games/lunar.js?v=moon-shoot1');
+    rt.courtMod.catch(() => { rt.courtMod = null; });
+    return rt.courtMod;
+  }
+  function loadMoon() {
+    rt.moonMod ??= Promise.all([import('./moon-shootout.mjs?v=shoot1'), loadCourt()])
+      .then(([m, court]) => { m.use({ applyRound, mountLunar: court.mountLunar, esc }); return m; });
+    rt.moonMod.catch(() => { rt.moonMod = null; });
+    return rt.moonMod;
+  }
+  function moonFailed(g) {
+    if (rt.game !== g) return;
+    // Without the shootout file, the classic round still plays.
+    g.shootout = '';
+    g.classic = true;
+    rt.question();
+  }
   function stopLunar() {
+    clearInterval(rt.moonTick);
+    clearTimeout(rt.moonWait);
     rt.lunarCourt?.destroy();
     rt.lunarCourt = null;
   }
@@ -1214,6 +1237,8 @@ export function registerMounts(rt) {
       : (reach && g.mode === 'lanes' ? 'Step into the lane with the word. You get 10 seconds to get there.' : g.freePlay ? 'Drive into the star.' : 'Drive to the word.');
     if (race && g.phase === 'ready') body = raceReadyBody();
     else if (rocket) body = `<div id="rocketShow">${g.show || ''}</div><div id="arcade"></div><div class="choices" id="rocketChoices">${picks}</div>`;
+    else if (lunar && g.phase === 'ready') body = '<div id="moonReady"><p class="hint">Getting the court ready…</p></div>';
+    else if (lunar && g.shootout) body = `<div id="arcade"></div><div id="askShow"></div><div class="choices" id="askChoices" hidden></div>${g.shootout === 'practice' ? '<button class="quiet" id="moonDone">Done practicing</button>' : ''}`;
     else if (lunar) {
       const court = g.level >= 3 ? 'The hoop drifts, and a rock is in the way.' : g.level >= 2 ? 'The hoop drifts.' : 'The hoop stays still.';
       body = `<p class="hint">Shooting on ${esc(g.place)}. ${court}</p><div id="arcade"></div>${g.freePlay ? '' : `<div class="choices">${picks}</div>`}`;
@@ -1267,12 +1292,13 @@ export function registerMounts(rt) {
     const scene = NO_SCENE.has(g.mode) || side ? '' : g.show;
     const height = Math.round(Math.min(1, Math.max(0, g.altitude || 0)) * 100);
     const paceMark = g.mode === 'lanes' && g.started && g.style !== 'reach' ? `${lanePaceName(g)} · ` : '';
-    const tally = light ? '<span id="lightTally">Pick a speed</span>' : g.mode === 'quickmath' ? '<span>Missions</span>' : side?.lesson ? '<span id="rallyTally">Mission</span>' : freePlay ? '<span>Arcade</span>' : rallyDrive ? `<span id="rallyTally">${rallyRights >= rallyNeed ? 'Finish the stage' : `${g.rallyRights || 0} / ${rallyNeed}`}</span>` : side ? `<span id="rallyTally">${g.index + 1} / ${rounds}</span>` : race ? '<span>Full tank</span>' : glide ? `<span id="glideTally">${g.index + 1} / ${rounds}</span>` : city ? `<span id="cityTally">${g.index + 1} / ${rounds}</span>` : marble ? '<span id="runTally">Level 1 · 0</span>' : maze ? `<span id="runTally">${g.clock?.seconds || 0}s · 1 / ${rounds}</span>` : hop ? `<span id="hopTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 4} left</span>` : toast ? `<span id="toastTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 5} left</span>` : aisle ? `<span id="aisleTally">${g.index + 1} / ${rounds} · ${g.board?.seconds || 32}s</span>` : lily ? `<span id="lilyTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 4} left</span>` : cube ? `<span id="cubeTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 4} left</span>` : mole ? `<span id="moleTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 5} left</span>` : bust ? `<span id="bustTally">${g.index + 1} / ${rounds} · ${g.board?.seconds || 15}s</span>` : stack ? `<span id="stackTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 4} left</span>` : lamp ? `<span id="lampTally">${g.index + 1} / ${rounds}</span>` : bridge ? `<span id="bridgeTally">${g.index + 1} / ${rounds} · ${g.lives || 1} ${(g.lives || 1) === 1 ? 'life' : 'lives'}</span>` : rocket ? `<span id="rocketTally">${esc(rocketZone(g.altitude || 0.32))}</span>` : `<span>${paceMark}${g.index + 1} / ${rounds}</span>`;
+    const moonPlay = lunar && (g.phase === 'ready' || !!g.shootout);
+    const tally = moonPlay ? `<span id="moonTally">${g.shootout === 'practice' ? 'Practice' : g.shootout ? '2:00' : 'Pick a way to play'}</span>` : light ? '<span id="lightTally">Pick a speed</span>' : g.mode === 'quickmath' ? '<span>Missions</span>' : side?.lesson ? '<span id="rallyTally">Mission</span>' : freePlay ? '<span>Arcade</span>' : rallyDrive ? `<span id="rallyTally">${rallyRights >= rallyNeed ? 'Finish the stage' : `${g.rallyRights || 0} / ${rallyNeed}`}</span>` : side ? `<span id="rallyTally">${g.index + 1} / ${rounds}</span>` : race ? '<span>Full tank</span>' : glide ? `<span id="glideTally">${g.index + 1} / ${rounds}</span>` : city ? `<span id="cityTally">${g.index + 1} / ${rounds}</span>` : marble ? '<span id="runTally">Level 1 · 0</span>' : maze ? `<span id="runTally">${g.clock?.seconds || 0}s · 1 / ${rounds}</span>` : hop ? `<span id="hopTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 4} left</span>` : toast ? `<span id="toastTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 5} left</span>` : aisle ? `<span id="aisleTally">${g.index + 1} / ${rounds} · ${g.board?.seconds || 32}s</span>` : lily ? `<span id="lilyTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 4} left</span>` : cube ? `<span id="cubeTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 4} left</span>` : mole ? `<span id="moleTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 5} left</span>` : bust ? `<span id="bustTally">${g.index + 1} / ${rounds} · ${g.board?.seconds || 15}s</span>` : stack ? `<span id="stackTally">${g.index + 1} / ${rounds} · ${g.board?.lives || 4} left</span>` : lamp ? `<span id="lampTally">${g.index + 1} / ${rounds}</span>` : bridge ? `<span id="bridgeTally">${g.index + 1} / ${rounds} · ${g.lives || 1} ${(g.lives || 1) === 1 ? 'life' : 'lives'}</span>` : rocket ? `<span id="rocketTally">${esc(rocketZone(g.altitude || 0.32))}</span>` : `<span>${paceMark}${g.index + 1} / ${rounds}</span>`;
     const barMax = rallyDrive ? rallyNeed : marble ? (g.track?.step || 8) : maze ? (g.clock?.seconds || 50) : rocket ? 100 : rounds;
     const barNow = rallyDrive ? rallyRights : marble ? 0 : maze ? barMax : rocket ? height : g.index;
     const barLabel = rallyDrive ? 'Right answers before the open road' : marble ? 'Points to the next level' : maze ? 'Time left' : rocket ? 'Height toward space' : 'Questions completed';
     const barPct = rallyDrive ? (rallyNeed ? rallyRights / rallyNeed * 100 : 0) : marble ? 0 : maze ? 100 : rocket ? height : (rounds ? g.index / rounds * 100 : 0);
-    const bar = race || freePlay || g.mode === 'quickmath' || side?.lesson ? '' : `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${barMax}" aria-valuenow="${barNow}" aria-label="${barLabel}"><div style="width:${barPct}%"></div></div>`;
+    const bar = race || moonPlay || freePlay || g.mode === 'quickmath' || side?.lesson ? '' : `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${barMax}" aria-valuenow="${barNow}" aria-label="${barLabel}"><div style="width:${barPct}%"></div></div>`;
     const alone = aloneBar(side);
     const raceEars = race && g.level >= 2 && rt.data.sound && canSpeak() && raceKinds(rt.p().race).includes('words');
     const reveal = race
@@ -2702,67 +2728,90 @@ export function registerMounts(rt) {
         }
       });
     }
-    if (lunar) {
-      rt.lunarCourt = mountLunar($('#arcade'), {
-        body: g.world,
-        aim: true,
-        learn: false,
-        picker: false,
-        dial: false,
-        hud: true,
-        motion: g.level >= 3 ? 'trick' : g.level >= 2 ? 'sway' : 'still',
-        reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
-        sound: rt.data.sound,
-        reset: false,
-        aimToggle: false,
-        keys: false,
-        locked: !g.freePlay,
-        lockedHint: 'Answer first',
-        stats: { score: g.points, shots: g.shots, streak: g.streak },
-        onLocked() {
-          if (rt.game !== g || g.done || g.armed) return;
-          const feedback = $('#feedback');
-          if (!feedback || feedback.textContent === 'Answer first, then shoot.') return;
-          feedback.textContent = 'Answer first, then shoot.';
-          rt.say('Answer first, then shoot.');
-        },
-        onSwish(info) {
-          if (rt.game !== g || g.done || (!g.freePlay && !g.armed)) return;
-          g.points = info?.score || 0;
-          g.shots = info?.shots || 0;
-          g.streak = info?.streak || 1;
-          if (g.freePlay) {
+    if (lunar && g.phase === 'ready') {
+      loadMoon().then(m => {
+        if (rt.game !== g || g.phase !== 'ready' || !$('#moonReady')) return;
+        $('#moonReady').outerHTML = m.moonReadyBody(rt, g);
+        m.wireMoonReady(rt, g);
+      }, () => moonFailed(g));
+    } else if (lunar && g.shootout) {
+      const spot = $('#arcade');
+      loadMoon().then(m => {
+        if (rt.game !== g || g.finished || !spot?.isConnected) return;
+        m.startMoonShootout(rt, g);
+        if ($('#moonDone')) $('#moonDone').onclick = () => m.finishMoonShootout(rt, g, { stopped: true });
+      }, () => moonFailed(g));
+    } else if (lunar) {
+      const spot = $('#arcade');
+      loadCourt().then(({ mountLunar }) => {
+        if (rt.game !== g || !spot?.isConnected) return;
+        rt.lunarCourt?.destroy();
+        rt.lunarCourt = mountLunar(spot, {
+          body: g.world,
+          aim: true,
+          learn: false,
+          picker: false,
+          dial: false,
+          hud: true,
+          motion: g.level >= 3 ? 'trick' : g.level >= 2 ? 'sway' : 'still',
+          reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+          sound: rt.data.sound,
+          reset: false,
+          aimToggle: false,
+          keys: false,
+          // An answer given while the court was still loading has already unlocked the shot.
+          locked: !g.freePlay && !g.armed,
+          lockedHint: 'Answer first',
+          stats: { score: g.points, shots: g.shots, streak: g.streak },
+          onLocked() {
+            if (rt.game !== g || g.done || g.armed) return;
             const feedback = $('#feedback');
-            const line = g.streak >= 3 ? `Swish! ${g.streak} in a row.` : 'Swish!';
-            if (feedback) feedback.textContent = line;
-            return;
-          }
-          rt.answer(true);
-        },
-        onBrick(info) {
-          if (rt.game !== g || g.done || (!g.freePlay && !g.armed)) return;
-          if (g.freePlay) {
+            if (!feedback || feedback.textContent === 'Answer first, then shoot.') return;
+            feedback.textContent = 'Answer first, then shoot.';
+            rt.say('Answer first, then shoot.');
+          },
+          onSwish(info) {
+            if (rt.game !== g || g.done || (!g.freePlay && !g.armed)) return;
+            g.points = info?.score || 0;
+            g.shots = info?.shots || 0;
+            g.streak = info?.streak || 1;
+            if (g.freePlay) {
+              const feedback = $('#feedback');
+              const line = g.streak >= 3 ? `Swish! ${g.streak} in a row.` : 'Swish!';
+              if (feedback) feedback.textContent = line;
+              return;
+            }
+            rt.answer(true);
+          },
+          onBrick(info) {
+            if (rt.game !== g || g.done || (!g.freePlay && !g.armed)) return;
+            if (g.freePlay) {
+              g.points = info?.score || 0;
+              g.shots = info?.shots || 0;
+              g.streak = 0;
+              const feedback = $('#feedback');
+              if (feedback) feedback.textContent = 'Missed the hoop.';
+              return;
+            }
+            g.armed = false;
+            g.missed = true;
             g.points = info?.score || 0;
             g.shots = info?.shots || 0;
             g.streak = 0;
+            rt.lunarCourt?.lock();
+            document.querySelectorAll('.choice').forEach(el => {
+              el.classList.remove('correct');
+              if (!el.classList.contains('wrong')) el.disabled = false;
+            });
             const feedback = $('#feedback');
-            if (feedback) feedback.textContent = 'Missed the hoop.';
-            return;
+            if (feedback) feedback.textContent = 'Missed the hoop. Answer again for another shot.';
+            rt.say('Answer again for another shot.');
           }
-          g.armed = false;
-          g.missed = true;
-          g.points = info?.score || 0;
-          g.shots = info?.shots || 0;
-          g.streak = 0;
-          rt.lunarCourt?.lock();
-          document.querySelectorAll('.choice').forEach(el => {
-            el.classList.remove('correct');
-            if (!el.classList.contains('wrong')) el.disabled = false;
-          });
-          const feedback = $('#feedback');
-          if (feedback) feedback.textContent = 'Missed the hoop. Answer again for another shot.';
-          rt.say('Answer again for another shot.');
-        }
+        });
+      }, () => {
+        if (rt.game !== g) return;
+        const feedback = $('#feedback');
+        if (feedback) feedback.textContent = 'The court did not load. Go back and open Moon shot again.';
       });
     }
     if (hoop) {
