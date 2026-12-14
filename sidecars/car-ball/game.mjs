@@ -1,0 +1,383 @@
+import { sfx } from '../../lib/game-sound.mjs?v=audio2';
+import { BUDDIES, buddyKind } from '../../lib/buddy3d.mjs?v=gear2';
+import { readPad } from '../../lib/pad-core.mjs';
+import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
+import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
+import { localQuestion } from '../roll/quiz.mjs?v=roll1';
+import { BOOST, DRAW, MATCH_SECONDS, MODES, afterGoal, botInput, difficulty, fillBoost, go, makeMatch, step } from './logic.mjs?v=1';
+import { COLORS, makeView } from './view.mjs?v=1';
+
+const $ = id => document.getElementById(id);
+// With no learner question from Little Sprouts (Arcade, this page on its own),
+// the kickoff question is a simple counting, color, or shape question made here.
+let localIndex = 0;
+const quiz = makeQuiz({
+  local() {
+    const q = localQuestion(Math.random, localIndex++);
+    q.prompt = q.prompt.replace(/ Roll to that answer\.$/, '').replace(/^Roll to (.*?)\.$/, 'Which one is $1?');
+    return q;
+  },
+});
+let mode = 1, match = makeMatch(), phase = 'loading', learning = false;
+let count = 0, goAfterCount, flashFor = 0, wait = 0, snapCamera = true, steerShown = 0;
+let touchDevice = isTouchDevice();
+let kinds = ['fox', 'bear'], rivalName = 'Bear';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const view = makeView($('stage'), { reduced });
+if (!view) {
+  $('description').textContent = 'This game needs 3D graphics, and this browser has them turned off.';
+  throw new Error('Boost ball: WebGL unavailable');
+}
+const canvas = view.area;
+const touch = attachTouchControls({
+  half: 'left',
+  tint: '#5aa8ff',
+  hints: { move: 'Drive' },
+  buttons: [
+    { id: 'jump', label: '⬆️', slot: 0, radius: 38 },
+    { id: 'boost', label: '🔥', slot: 1, radius: 34 },
+  ],
+  ignore: '#menu, #levels, #hud, #count, #sprouts-quiz',
+  onFirstTouch() { touchDevice = true; syncTouch(); },
+});
+const modes = [...$('levels').querySelectorAll('button')];
+
+/** The learner's buddy comes from the saved profile; the rival is the next buddy after it (ADR 0001). */
+function setBuddy() {
+  const mine = buddyKind();
+  const rival = BUDDIES[(BUDDIES.indexOf(mine) + 1) % BUDDIES.length] || 'bear';
+  kinds = [mine, rival];
+  rivalName = rival[0].toUpperCase() + rival.slice(1);
+  view.setBuddies(mine, rival);
+}
+function freshMatch() {
+  match = makeMatch({ mode, learning, seed: (Math.random() * 2 ** 32) >>> 0 });
+  view.reset();
+  snapCamera = true;
+}
+function levelButtons() {
+  modes.forEach((button, i) => {
+    button.setAttribute('aria-pressed', String(i + 1 === mode));
+    button.disabled = phase !== 'menu';
+  });
+}
+for (const button of modes) button.addEventListener('click', () => {
+  mode = difficulty(+button.value);
+  freshMatch();
+  levelButtons();
+  target();
+});
+const TARGETS = ['The rival drives slowly and never boosts.', 'The rival boosts and jumps.', 'The rival is quick and clever!'];
+function target() {
+  $('target').textContent = MODES[mode - 1].name + ' · ' + TARGETS[mode - 1];
+}
+const padCount = () => {
+  try { return [...(navigator.getGamepads?.() || [])].filter(Boolean).length; } catch { return 0; }
+};
+function syncTouch() {
+  touch.setVisible(phase === 'run' || phase === 'goal');
+  $('how').dataset.device = touchDevice ? 'touch' : 'keys';
+  $('how').toggleAttribute('data-pad', padCount() > 0);
+}
+addEventListener('gamepadconnected', syncTouch);
+addEventListener('gamepaddisconnected', syncTouch);
+function resetInput() {
+  keys.clear();
+  touch.reset();
+  pressed.jump = false;
+  padWas.length = 0;
+}
+function setPhase(next) {
+  phase = next;
+  resetInput();
+  const live = phase === 'run' || phase === 'goal';
+  canvas.toggleAttribute('data-touch-ignore', !live);
+  $('menu').hidden = !['loading', 'menu', 'pause', 'win'].includes(phase);
+  $('levels').hidden = phase !== 'menu';
+  $('hud').hidden = $('boost').hidden = ['loading', 'menu', 'win'].includes(phase);
+  $('pause').disabled = phase !== 'run' && phase !== 'count';
+  $('count').hidden = phase !== 'count';
+  $('quit').hidden = phase !== 'pause';
+  document.documentElement.style.touchAction = document.body.style.touchAction = live ? 'none' : 'auto';
+  syncTouch();
+  levelButtons();
+}
+function notice(line, seconds = 1.8) {
+  $('notice').hidden = !line;
+  $('notice').textContent = line;
+  flashFor = seconds;
+}
+let shoutTimer;
+function shout(text, icon = '', color = '#ffd43b') {
+  const el = $('shout');
+  el.hidden = false;
+  el.style.setProperty('--shout', color);
+  el.querySelector('.icon').textContent = icon;
+  el.querySelector('.text').textContent = text;
+  el.classList.remove('go');
+  void el.offsetWidth; // restart the pop-in
+  el.classList.add('go');
+  clearTimeout(shoutTimer);
+  shoutTimer = setTimeout(() => { el.hidden = true; }, 1500);
+}
+
+const DESCRIPTION = 'Drive into the big ball and push it into the orange goal!';
+function home() {
+  setBuddy();
+  freshMatch();
+  setPhase('menu');
+  $('eyebrow').textContent = 'LITTLE SPROUTS · DRIVE & SCORE';
+  $('headline').textContent = 'Boost ball';
+  $('description').textContent = DESCRIPTION;
+  $('target').hidden = false;
+  target();
+  $('play').textContent = learning ? 'Start learning play' : 'Start match';
+  $('play').disabled = false;
+  $('play').onclick = () => start();
+  $('how').hidden = false;
+  notice('');
+}
+function start() {
+  setBuddy();
+  freshMatch();
+  paintHud();
+  openKickoff();
+}
+/** Before each kickoff in learning play, a question: a right answer fills the boost tank. */
+async function openKickoff() {
+  if (learning) {
+    setPhase('question');
+    const right = await quiz.ask({ title: '⚽ Kickoff', note: 'Answer right for a full tank of boost.' });
+    if (phase !== 'question') return;
+    if (right) fillBoost(match, 0);
+  }
+  const first = match.score[0] + match.score[1] === 0 && match.clock >= MATCH_SECONDS;
+  countIn(first ? 'Kickoff!' : match.overtime ? 'Next goal wins!' : 'Kickoff', play, first ? 3 : 2);
+}
+function countIn(hint, next, seconds = 2) {
+  count = seconds;
+  goAfterCount = next;
+  $('count-label').textContent = hint;
+  $('count-digit').textContent = String(Math.ceil(seconds));
+  setPhase('count');
+}
+function play() {
+  const kickoff = match.state === 'kickoff';
+  setPhase('run');
+  go(match);
+  canvas.focus({ preventScroll: true });
+  if (kickoff) {
+    sfx('bell');
+    shout('GO!', '🚗');
+  }
+}
+function pause() {
+  if (phase !== 'run' && phase !== 'count') return;
+  const resume = phase === 'count' ? goAfterCount : play;
+  setPhase('pause');
+  $('eyebrow').textContent = 'PAUSED';
+  $('headline').textContent = 'Pit stop';
+  $('description').textContent = 'Your car will wait right here.';
+  $('how').hidden = false;
+  $('target').hidden = true;
+  $('play').textContent = 'Keep playing';
+  $('play').disabled = false;
+  $('play').onclick = () => countIn('Back to the match', resume);
+  $('play').focus();
+}
+$('pause').onclick = () => pause();
+$('quit').onclick = () => home();
+function toggleBallCam() {
+  view.ballCam = !view.ballCam;
+  $('cam').setAttribute('aria-pressed', String(view.ballCam));
+  $('cam').textContent = view.ballCam ? '⚽ Ball cam' : '🚗 Car cam';
+}
+$('cam').onclick = () => { toggleBallCam(); canvas.focus({ preventScroll: true }); };
+
+function set(el, text) { if (el.textContent !== text) el.textContent = text; }
+function clockText() {
+  const s = match.overtime ? Math.floor(match.overtime) : Math.ceil(match.clock);
+  return (match.overtime ? '+' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+function paintHud() {
+  set($('score0'), String(match.score[0]));
+  set($('score1'), String(match.score[1]));
+  set($('name1'), rivalName);
+  set($('clock'), clockText());
+  const boost = Math.round(match.cars[0].boost);
+  $('boost-fill').style.width = boost + '%';
+  set($('boost-num'), String(boost));
+  $('boost').classList.toggle('full', boost >= BOOST.full);
+}
+
+function scored(e) {
+  setPhase('goal');
+  wait = 2.6;
+  const mine = e.team === 0;
+  sfx(mine ? 'sparkle' : 'swish');
+  shout('GOAL!', mine ? '🎉' : '⚽', mine ? '#8fd6ff' : '#ffc069');
+  if (e.own) notice(mine ? rivalName + ' bumped it into its own goal!' : 'Oops, that one bounced in off you.', 2.4);
+  else notice(mine ? 'You scored!' : rivalName + ' scored. You get the next kickoff.', 2.4);
+}
+function afterScore() {
+  afterGoal(match);
+  if (match.state === 'over') { matchOver(); return; }
+  view.reset();
+  snapCamera = true;
+  openKickoff();
+}
+function matchOver() {
+  setPhase('win');
+  const [a, b] = match.score;
+  $('eyebrow').textContent = 'BOOST BALL · ' + a + ' TO ' + b;
+  $('headline').textContent = match.winner === 0 ? 'You win!' : match.winner === DRAW ? 'A draw!' : rivalName + ' wins this time';
+  $('description').textContent = match.winner === 0 ? 'You scored ' + a + (a === 1 ? ' goal.' : ' goals.') + ' Great driving!'
+    : match.winner === DRAW ? 'Nobody scored in overtime. Good game!' : 'You scored ' + a + '. Try again, or pick an easier stage.';
+  $('target').hidden = true;
+  $('how').hidden = true;
+  $('play').textContent = learning ? 'See my stars' : 'Play again';
+  $('play').disabled = false;
+  $('play').onclick = () => {
+    if (learning) { $('play').disabled = true; quiz.finish(a + ' to ' + b); }
+    else home();
+  };
+  $('play').focus();
+}
+
+// Keyboard: WASD or the arrows drive, Space jumps, Shift or K boosts, C swaps the camera, P or Esc pauses.
+const KEYS = {
+  gas: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
+  jump: ['Space', 'KeyJ'], boost: ['ShiftLeft', 'ShiftRight', 'KeyK'],
+};
+const ALL = new Set(Object.values(KEYS).flat());
+const keys = new Set();
+const pressed = { jump: false };
+const any = codes => codes.some(k => keys.has(k));
+addEventListener('keydown', event => {
+  if (event.target?.closest?.('button, input')) return;
+  // The Little Sprouts controller helper also sends arrow keys; this game reads controllers itself.
+  if (!event.isTrusted) return;
+  if ((event.code === 'Escape' || event.code === 'KeyP') && !event.repeat) { pause(); return; }
+  if (event.code === 'KeyC' && !event.repeat && (phase === 'run' || phase === 'goal' || phase === 'count')) { toggleBallCam(); return; }
+  if ((phase !== 'run' && phase !== 'goal') || !ALL.has(event.code)) return;
+  event.preventDefault();
+  if (!event.repeat && KEYS.jump.includes(event.code)) pressed.jump = true;
+  keys.add(event.code);
+});
+addEventListener('keyup', event => keys.delete(event.code));
+addEventListener('blur', resetInput);
+document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
+
+// Controllers: left stick steers, RT drives (or push the stick up), LT backs up, A jumps,
+// B, X, or RB boosts, Y swaps the camera, Start pauses.
+const padWas = [];
+function readPads() {
+  let pads = [];
+  try { pads = [...(navigator.getGamepads?.() || [])].filter(Boolean); } catch { pads = []; }
+  return pads.map((raw, i) => {
+    const pad = readPad(raw);
+    const was = padWas[i] || {};
+    const now = { jump: pad.a > .5, cam: pad.y > .5, start: pad.start > .5 };
+    padWas[i] = now;
+    const edge = b => now[b] && !was[b];
+    const stickX = Math.abs(pad.lx) > .2 ? pad.lx : (pad.right > .5) - (pad.left > .5);
+    const stickY = Math.abs(pad.ly) > .45 ? -pad.ly : (pad.up > .5) - (pad.down > .5);
+    const triggers = pad.rt - pad.lt;
+    return {
+      throttle: Math.abs(triggers) > .1 ? triggers : stickY,
+      steer: stickX,
+      boost: pad.b > .5 || pad.x > .5 || pad.rb > .5,
+      jump: edge('jump'), cam: edge('cam'), start: edge('start'),
+    };
+  });
+}
+function readInput(pads) {
+  const out = { throttle: +any(KEYS.gas) - +any(KEYS.back), steer: +any(KEYS.right) - +any(KEYS.left), boost: any(KEYS.boost), jump: pressed.jump };
+  if (touch.move.active) {
+    out.throttle = Math.max(-1, Math.min(1, -touch.move.y * 1.5));
+    out.steer = Math.max(-1, Math.min(1, touch.move.x * 1.3));
+  }
+  out.boost ||= touch.down('boost');
+  out.jump ||= touch.tapped('jump');
+  for (const p of pads) {
+    if (Math.abs(p.throttle) > Math.abs(out.throttle)) out.throttle = p.throttle;
+    if (Math.abs(p.steer) > Math.abs(out.steer)) out.steer = p.steer;
+    out.boost ||= p.boost;
+    out.jump ||= p.jump;
+  }
+  return out;
+}
+
+const SOUNDS = {
+  jump: () => 'jump',
+  land: e => (e.hard ? 'thump' : 'land'),
+  hit: e => (e.strength > .6 ? 'wham' : e.strength > .25 ? 'bop' : 'tap'),
+  bounce: e => (e.strength > .4 ? 'bump' : null),
+  bump: () => 'bump',
+  pad: e => (e.who === 0 ? (e.big ? 'powerup' : 'pop') : null),
+  overtime: () => 'bell',
+};
+
+let last = performance.now(), accumulator = 0;
+const STEP = 1 / 120;
+function frame(now) {
+  const dt = Math.min(.075, Math.max(0, (now - last) / 1000));
+  last = now;
+  touch.update();
+  // Controllers are read every frame, so a button held on a menu never fires in the match.
+  const pads = readPads();
+  if (pads.some(p => p.start)) {
+    if (phase === 'run' || phase === 'count') pause();
+    else if (phase === 'pause') $('play').click();
+  }
+  if (pads.some(p => p.cam) && phase !== 'menu') toggleBallCam();
+  steerShown = 0;
+  if (phase === 'count') {
+    count -= dt;
+    $('count-digit').textContent = String(Math.max(1, Math.ceil(count)));
+    if (count <= 0) goAfterCount();
+  } else if (phase === 'run' || phase === 'goal') {
+    const input = readInput(pads);
+    steerShown = input.steer;
+    accumulator += dt;
+    while ((phase === 'run' || phase === 'goal') && accumulator >= STEP) {
+      const events = step(match, STEP, [input, botInput(match, 1, STEP)]);
+      input.jump = false;
+      pressed.jump = false;
+      accumulator -= STEP;
+      for (const e of events) {
+        const sound = SOUNDS[e.type]?.(e);
+        if (sound) sfx(sound);
+        view.effect(e, match);
+        if (e.type === 'goal') scored(e);
+        else if (e.type === 'overtime') { shout('OVERTIME', '⏱️', '#ffd43b'); notice('Tie game! The next goal wins.', 2.6); }
+        else if (e.type === 'end' && phase === 'run') { setPhase('goal'); wait = 1.6; shout(match.winner === 0 ? 'YOU WIN!' : 'TIME!', '🏁'); }
+        else if (e.type === 'pad' && e.who === 0 && e.big) notice('🔥 Full boost!', 1);
+      }
+    }
+    if (phase === 'goal' && (wait -= dt) <= 0) afterScore();
+  } else {
+    accumulator = 0;
+  }
+  if (phase !== 'menu' && phase !== 'loading') paintHud();
+  if (flashFor > 0 && (flashFor -= dt) <= 0) notice('', 0);
+  view.draw(match, steerShown, phase === 'run' || phase === 'goal' ? dt : 0, snapCamera);
+  snapCamera = false;
+  requestAnimationFrame(frame);
+}
+
+$('card0').style.setProperty('--player', COLORS[0]);
+$('card1').style.setProperty('--player', COLORS[1]);
+setBuddy();
+setPhase('loading');
+$('play').disabled = true;
+if (new URLSearchParams(location.search).has('debug')) window.__carBall = { match: () => match, phase: () => phase };
+if (!quiz.live) {
+  document.documentElement.setAttribute('data-pad-standalone', '');
+  void import('../../lib/pad.js?v=offline4');
+}
+quiz.ready().then(ready => {
+  learning = ready;
+  home();
+});
+requestAnimationFrame(frame);
