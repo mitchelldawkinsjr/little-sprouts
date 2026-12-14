@@ -90,9 +90,9 @@ test('every game has a gameplay picture in the offline pack and an accessible pl
 });
 
 test('home New Games row shows the hand-picked games in order', () => {
-  const html = discoveryHtml([['bike'], ['inkwave'], ['fishing'], ['roll'], ['moon-swing'], ['glide'], ['dash']], {}, card);
+  const html = discoveryHtml([['bike'], ['inkwave'], ['fishing'], ['roll'], ['moon-swing'], ['glide'], ['dash'], ['car-ball'], ['garden-brawl'], ['sprout-slam']], {}, card);
   const row = html.split('data-discovery="new"')[1].split('</section>')[0];
-  assert.deepEqual([...row.matchAll(/data-test-game="([^"]+)"/g)].map(m => m[1]), ['bike', 'moon-swing', 'dash', 'roll', 'glide']);
+  assert.deepEqual([...row.matchAll(/data-test-game="([^"]+)"/g)].map(m => m[1]), ['garden-brawl', 'sprout-slam', 'car-ball', 'bike', 'dash', 'roll', 'glide']);
 });
 
 test('every registered game sits on a real home shelf', async () => {
