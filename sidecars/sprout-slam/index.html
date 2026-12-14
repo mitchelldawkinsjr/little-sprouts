@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="/lib/lite-mode.js?v=lite1"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#2f5d34">
+  <title>Sprout slam · Little Sprouts</title>
+  <link rel="stylesheet" href="/lib/game-touch.css?v=1">
+  <link rel="stylesheet" href="./slam.css?v=1">
+</head>
+<body data-game-touch-canvas>
+  <main aria-label="Sprout slam">
+    <canvas id="world" tabindex="0" aria-label="Sprout slam. Two garden buddies play one on one basketball on a garden court."></canvas>
+    <nav id="levels" aria-label="Rivals" data-pad-menu data-touch-ignore>
+      <button type="button" value="1" aria-pressed="true">1 <small>Easy</small></button>
+      <button type="button" value="2" aria-pressed="false">2 <small>Harder</small></button>
+      <button type="button" value="3" aria-pressed="false">3 <small>Very tough</small></button>
+    </nav>
+    <header id="hud" hidden>
+      <div class="team" id="card0">
+        <strong id="name0">You</strong>
+        <b id="score0">0</b>
+        <span class="bars"><i class="turbo" title="Turbo"><i id="turbo0"></i></i><i class="super" title="Super"><i id="super0"></i></i></span>
+        <span id="badge0" class="badge"></span>
+      </div>
+      <div class="middle">
+        <div class="clock"><strong id="clock">60</strong></div>
+        <button id="pause" type="button" data-game-touch aria-label="Pause">Ⅱ</button>
+      </div>
+      <div class="team" id="card1">
+        <strong id="name1">Bear</strong>
+        <b id="score1">0</b>
+        <span class="bars"><i class="turbo" title="Turbo"><i id="turbo1"></i></i><i class="super" title="Super"><i id="super1"></i></i></span>
+        <span id="badge1" class="badge"></span>
+      </div>
+    </header>
+    <p id="notice" role="status" hidden></p>
+    <p id="shout" aria-live="polite" hidden><span class="icon"></span><span class="text"></span></p>
+    <section id="menu" aria-labelledby="headline" data-pad-menu data-touch-ignore>
+      <div class="card">
+        <p id="eyebrow">LITTLE SPROUTS · ONE ON ONE</p>
+        <h1 id="headline">Sprout slam</h1>
+        <p id="description">Dunk it, swish it, win it!</p>
+        <p id="target"></p>
+        <div class="actions">
+          <button id="play" class="primary" type="button" disabled>Loading…</button>
+          <button id="tour" type="button" hidden>🏆 Tournament</button>
+          <button id="two" type="button" hidden>Two players</button>
+          <button id="quit" type="button" hidden>Leave game</button>
+        </div>
+        <div id="how" data-device="keys">
+          <ul class="moves" aria-label="Buttons">
+            <li><span class="big" aria-hidden="true">🏃</span><b>Move</b><span class="chips"><kbd class="k">← →</kbd><kbd class="t">Slide</kbd><kbd class="p">Stick</kbd></span></li>
+            <li><span class="big" aria-hidden="true">🏀</span><b>Shoot</b><small>hold, let go at the top</small><span class="chips"><kbd class="k">J</kbd><kbd class="t">🏀</kbd><kbd class="p">X</kbd></span></li>
+            <li><span class="big" aria-hidden="true">⬆️</span><b>Jump</b><small>block!</small><span class="chips"><kbd class="k">Space</kbd><kbd class="t">⬆️</kbd><kbd class="p">A</kbd></span></li>
+            <li><span class="big" aria-hidden="true">💨</span><b>Turbo</b><small>hold</small><span class="chips"><kbd class="k">L</kbd><kbd class="t">💨</kbd><kbd class="p">LB</kbd></span></li>
+            <li><span class="big" aria-hidden="true">⭐</span><b>Super slam</b><small>when ⭐ is full</small><span class="chips"><kbd class="k">K</kbd><kbd class="t">⭐</kbd><kbd class="p">RB</kbd></span></li>
+          </ul>
+          <p class="tips">Close to the hoop, 🏀 dunks! No ball? 🏀 steals it. ✨ Grab the golden seed, answer right, and your ⭐ fills up!</p>
+          <details>
+            <summary>More help</summary>
+            <p>Hold Shoot and your buddy jumps. Let go when the bar reaches green for a perfect shot. A quick tap shoots by itself. Shots from past the big line are worth 3. Hold Turbo to run fast, jump high and dunk from farther away. Tap a direction twice to dash. Turbo and Shoot together is a stronger steal.</p>
+            <p>Score three baskets in a row and you're in bloom for a while: free turbo, longer dunks and hotter shots, until the other buddy scores. Baskets, steals and blocks fill the ⭐ bar. A full bar makes a super slam that can't miss. When the clock runs out, a tie means the next basket wins.</p>
+            <p id="help-two">Two players on one keyboard: P1 moves with A and D, jumps with W, F shoot, G super, H turbo. P2 moves with the arrows, jumps with Up, Period shoot, Slash super, Comma turbo.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+    <div id="count" hidden><strong id="count-digit"></strong><span id="count-label" role="status"></span></div>
+  </main>
+  <script type="module" src="./game.mjs?v=1"></script>
+</body>
+</html>
