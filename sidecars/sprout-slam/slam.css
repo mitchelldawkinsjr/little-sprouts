@@ -66,3 +66,16 @@ kbd{font:inherit;font-weight:850;font-size:.82rem;min-width:28px;text-align:cent
 .bars .super>i.full{background:#ffd43b;box-shadow:0 0 6px #ffd43b}
 #tour{background:#fff4d6;border-color:#e0b04a}
 @media(max-width:520px){.bars{width:60px}}
+#friend{background:#e3f2ff;border-color:#8fc1ea}
+#friend-room{display:grid;gap:8px;text-align:left;max-width:100%}
+#friend-room p{margin:2px 0}
+#friend-room .actions{margin:0;justify-content:flex-start}
+#friend-room button{min-height:44px}
+#friend-room label{font-weight:750}
+#friend-courts [aria-pressed=true]{color:#fff;background:var(--ice);border-color:var(--ice)}
+#friend-code{width:90px;padding:8px;border:1px solid var(--edge);border-radius:10px;font:inherit;font-weight:700;text-transform:lowercase}
+#friend-code-show{font-size:1.5rem;font-weight:900;letter-spacing:.08em;color:#2f5d34}
+#friend-invite{color:#225d9c;font-weight:800;overflow-wrap:anywhere}
+#friend-status{color:#2f5d34;font-weight:700}
+#friend-roster{font-size:.85rem}
+@media(max-width:440px){#friend-room{gap:6px}#friend-room .actions{gap:5px}#friend-room button{padding:7px 9px;font-size:.85rem}}

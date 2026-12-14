@@ -17,7 +17,8 @@ export const BOARD = Object.freeze({ x: 8.6, y1: 2.85, y2: 4.4 }); // backboard,
 export const THREE_DIST = 5.6;                  // feet this far from the rim make a basket worth 3
 export const TALL = 1.25, HALF_W = .38;         // a buddy's height and half its width
 export const BALL_R = .2;
-const GRAVITY = 26, BALL_G = 18, FALL_MAX = 16;
+export const GRAVITY = 26, BALL_G = 18;
+const FALL_MAX = 16;
 const RUN = 6.2, ACCEL_GROUND = 60, ACCEL_AIR = 22, FRICTION = 48;
 export const JUMP = 10, TURBO_JUMP = 12.4;      // apex heights about 1.9 and 3 court units
 const TURBO_FAST = 1.45, DASH_FAST = 1.7, DASH_TIME = .28, DASH_COOL = .8, DOUBLE_TAP = .25;

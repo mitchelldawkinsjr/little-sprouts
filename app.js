@@ -1,8 +1,8 @@
-import './lib/pad.js?v=big1-slam1';
+import './lib/pad.js?v=big1-slam2';
 import './lib/tilt.js?v=ask-first';
 import { roundCount, stageOf, profileSprite, SPRITES } from './logic.mjs?v=offline1';
 import { knownVoice } from './lib/speech.js?v=offline4';
-import { findBuiltSidecars } from './lib/sidecar.js?v=power9-brawl4';
+import { findBuiltSidecars } from './lib/sidecar.js?v=power9-slam2';
 import { rt } from './app/runtime.mjs?v=lean-r2';
 import { registerHelpers } from './app/helpers.mjs?v=audio2-rivals1-big1-bike1';
 import { registerRound } from './app/round.mjs?v=audio2-fort1-boss1-3d4-big1-bike1';

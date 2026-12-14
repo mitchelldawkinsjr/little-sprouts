@@ -4,8 +4,9 @@ import { readPad } from '../../lib/pad-core.mjs';
 import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
 import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
-import { COURTS, MODES, difficulty, giveSuper, makeRun, step } from './logic.mjs?v=1';
-import { COLORS, makeView } from './view.mjs?v=1';
+import { BALL_G, BALL_R, COURT, COURTS, GRAVITY, HALF_W, MODES, difficulty, giveSuper, handOf, makeRun, step } from './logic.mjs?v=2';
+import { COLORS, makeView } from './view.mjs?v=2';
+import { makeSlamFriends, mirrorSnapshot, packSlamSnapshot, readSlamInput, readSlamOver, readSlamSnapshot, readSlamStart, roomCode } from './friends.mjs?v=1';
 
 const $ = id => document.getElementById(id);
 // With no learner question from Little Sprouts (Arcade, two players, this page on its own),
@@ -24,6 +25,14 @@ let tour = null;
 let count = 0, goAfterCount, flashFor = 0, endWait = 0, snapCamera = true, tipped = false;
 let touchDevice = isTouchDevice();
 let kinds = ['fox', 'bear'], names = ['You', 'Bear'];
+// Play with a friend: room is the connection's state. In a game the host runs it and the guest
+// sends its buttons (friendIn) and draws the host's snapshots, seen from its own side of the court.
+const BUTTONS = ['jump', 'shoot', 'tap', 'turbo', 'super'];
+const idle = () => ({ x: 0, jump: false, shoot: false, tap: false, turbo: false, super: false });
+let room = {}, friendMatch = false, friendKind = 'bear', remoteInput = idle(), friendIn = idle();
+let lastPublish = -Infinity, lastInput = -Infinity, publishTimer, hostEvents = [];
+const invitedRoom = roomCode(new URLSearchParams(location.search).get('room'));
+const guest = () => friendMatch && !room.host;
 const canvas = $('world');
 const ctx = canvas.getContext('2d');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -60,8 +69,9 @@ function setBuddy(offset = 1) {
   const at = BUDDIES.indexOf(mine);
   let rival = BUDDIES[(at + offset) % BUDDIES.length] || 'bear';
   if (rival === mine) rival = BUDDIES[(at + offset + 1) % BUDDIES.length] || 'bear';
+  if (friendMatch) rival = friendKind;
   kinds = [mine, rival];
-  names = two ? ['P1', 'P2'] : ['You', rival[0].toUpperCase() + rival.slice(1)];
+  names = friendMatch ? ['You', 'Friend'] : two ? ['P1', 'P2'] : ['You', rival[0].toUpperCase() + rival.slice(1)];
 }
 function freshRun() {
   run = makeRun(mode, learning, two, (Math.random() * 2 ** 32) >>> 0);
@@ -93,6 +103,8 @@ function syncTouch() {
   // Two players share one keyboard, or a controller each. Learning play stays one learner.
   $('two').hidden = learning || phase !== 'menu' || (touchDevice && !padCount());
   $('tour').hidden = phase !== 'menu';
+  // A friend on another device: Arcade only, so questions and stars stay with the learner.
+  $('friend').hidden = learning || phase !== 'menu';
 }
 addEventListener('gamepadconnected', syncTouch);
 addEventListener('gamepaddisconnected', syncTouch);
@@ -107,7 +119,9 @@ function setPhase(next) {
   resetInput();
   const live = phase === 'run';
   canvas.toggleAttribute('data-touch-ignore', !live);
-  $('menu').hidden = !['loading', 'menu', 'pause', 'win'].includes(phase);
+  $('menu').hidden = !['loading', 'menu', 'pause', 'win', 'friends'].includes(phase);
+  $('friend-room').hidden = phase !== 'friends';
+  $('play').hidden = phase === 'friends';
   $('levels').hidden = phase !== 'menu';
   $('hud').hidden = ['loading', 'menu', 'win'].includes(phase);
   $('pause').disabled = phase !== 'run' && phase !== 'count';
@@ -141,6 +155,7 @@ const DUNK_CALLS = {
 };
 const DESCRIPTION = 'Dunk it, swish it, win it!';
 function home() {
+  friendMatch = false;
   two = false;
   tour = null;
   setBuddy();
@@ -211,9 +226,13 @@ function play() {
     }
   }
 }
-function pause() {
+function pause(fromRoom = false) {
   if (phase !== 'run' && phase !== 'count') return;
+  // In a friend game the host pauses both screens; the guest asks it to.
+  if (friendMatch && !fromRoom && !room.host) { friend.send('pause-request'); return; }
+  if (friendMatch && !fromRoom && room.host) friend.send('pause');
   const resume = phase === 'count' ? goAfterCount : play;
+  remoteInput = idle();
   setPhase('pause');
   $('eyebrow').textContent = 'TIME OUT';
   $('headline').textContent = 'Catch your breath';
@@ -223,11 +242,20 @@ function pause() {
   $('quit').textContent = tour ? 'Leave tournament' : 'Leave game';
   $('play').textContent = 'Keep playing';
   $('play').disabled = false;
-  $('play').onclick = () => countIn('Back to the game', resume, 1);
+  $('play').onclick = () => {
+    if (!friendMatch) countIn('Back to the game', resume, 1);
+    else if (room.host) {
+      friend.send('resume');
+      countIn('Back to the game', resume, 1);
+    } else friend.send('resume-request');
+  };
   $('play').focus();
 }
 $('pause').onclick = () => pause();
-$('quit').onclick = () => home();
+$('quit').onclick = () => {
+  if (friendMatch) { friend.leave(); friendKind = 'bear'; }
+  home();
+};
 
 const hudParts = [0, 1].map(i => ({ name: $('name' + i), score: $('score' + i), turbo: $('turbo' + i), super: $('super' + i), badge: $('badge' + i) }));
 function set(el, text) { if (el.textContent !== text) el.textContent = text; }
@@ -248,6 +276,12 @@ function paintHud() {
 async function gift(e) {
   sfx('pop');
   if (e.bot) { superReady(e.who); return; }
+  if (friendMatch) {
+    // Friend games have no questions: the golden seed fills the super bar at once, on both screens.
+    giveSuper(run, e.who);
+    superReady(e.who);
+    return;
+  }
   setPhase('question');
   await quiz.ask({ title: (two ? names[e.who] + ' · ' : '') + '✨ Golden seed', note: 'Answer right to fill your ⭐ super bar.' });
   if (phase !== 'question') return;
@@ -260,13 +294,14 @@ function superReady(who) {
   shout((two || who === 1 ? names[who].toUpperCase() + ': ' : '') + 'SUPER READY!', '⭐');
 }
 function scoreCall(e) {
-  const whose = two ? names[e.who].toUpperCase() + ' ' : '';
+  const whose = two || (friendMatch && e.who === 1) ? names[e.who].toUpperCase() + ' ' : '';
   if (e.kind === 'super') shout(whose + 'SKY SLAM!', '🌠', '#ffd43b');
   else if (e.kind === 'dunk') shout(whose + DUNK_CALLS[e.style], '💥', '#ff7a5c');
   else if (e.three) shout(whose + 'THREE!', '🎯', '#8fd6ff');
   else if (e.quality === 'perfect') shout(whose + 'SWISH!', '✨', '#8ce99a');
 }
 function gameOver() {
+  if (friendMatch && room.host) friend.send('over', { winner: run.winner, score: run.score.slice() });
   setPhase('win');
   const who = run.winner, [a, b] = run.score;
   const mine = who === 0;
@@ -276,7 +311,12 @@ function gameOver() {
   const me = run.players[0];
   const stats = me.dunks + ' dunks, ' + me.threes + ' threes, ' + me.steals + ' steals.';
   $('play').disabled = false;
-  if (two) {
+  if (friendMatch) {
+    $('headline').textContent = mine ? 'You win!' : 'Your friend wins!';
+    $('description').textContent = stats;
+    $('play').textContent = 'Play again';
+    $('play').onclick = () => friendPanel();
+  } else if (two) {
     $('headline').textContent = names[who] + ' wins!';
     $('description').textContent = 'P1 scored ' + a + ' and P2 scored ' + b + '.';
     $('play').textContent = 'Play again';
@@ -381,7 +421,10 @@ function readInputs(pads) {
   const fromTouch = touch.move.active || ['jump', 'shoot', 'super', 'turbo'].some(b => touch.down(b) || touch.tapped(b))
     ? { x: touch.move.x, jump: touch.tapped('jump'), super: touch.tapped('super'), shoot: touch.down('shoot'), tap: touch.tapped('shoot'), turbo: touch.down('turbo') }
     : null;
-  if (!two) return [merge(fromKeys[0], fromTouch, ...pads)];
+  if (!two) {
+    const mine = merge(fromKeys[0], fromTouch, ...pads);
+    return friendMatch && room.host ? [mine, remoteInput] : [mine];
+  }
   // Two controllers: one each. One controller: it is P2's, and P1 plays on the keyboard or by touch.
   if (pads.length >= 2) return [merge(fromKeys[0], fromTouch, pads[0]), merge(fromKeys[1], pads[1])];
   return [merge(fromKeys[0], fromTouch), merge(fromKeys[1], pads[0])];
@@ -392,6 +435,75 @@ const SOUNDS = {
   miss: () => 'bump', block: () => 'block', steal: () => 'snap', swipe: () => 'swipe', grab: () => 'tap',
   bounce: () => 'bounce', dash: () => 'dash', bloom: () => 'sparkle', drop: () => 'drop', sudden: () => 'bell', final: () => 'bell',
 };
+
+/** What a player sees and hears when something happens in the game (both screens in a friend game). */
+function happened(e) {
+  const sound = SOUNDS[e.type]?.(e);
+  if (sound) sfx(sound);
+  view.effect(e, run);
+  if (e.type === 'score') scoreCall(e);
+  else if (e.type === 'bloom') shout((two || e.who === 1 ? names[e.who].toUpperCase() + ' IS ' : "YOU'RE ") + 'IN BLOOM!', '🌸', '#ff8fab');
+  else if (e.type === 'block' && e.dunk) shout('DENIED!', '✋', '#8fd6ff');
+  else if (e.type === 'drop') notice('✨ A golden seed! Grab it!');
+  else if (e.type === 'sudden') { shout('NEXT BASKET WINS!', '⏱️', '#ffd43b'); notice('Tie game! Next basket wins.', 2.4); }
+  else if (e.type === 'shoot' && e.quality === 'off' && e.who === 0 && !two) notice(touchDevice ? 'Let go of 🏀 at the top of the jump!' : 'Let go at the top of the jump!');
+}
+function finalWhistle() {
+  setPhase('end');
+  endWait = 1.6;
+}
+/** The host sends the game to the friend's screen, at most every 40 ms (the room drops faster ones). */
+function publish(now = false) {
+  clearTimeout(publishTimer);
+  if (!friendMatch || !room.host) return;
+  const wait = 40 - (performance.now() - lastPublish);
+  if (wait > 0 && !now) { publishTimer = setTimeout(publish, wait); return; }
+  if (wait > 0) {
+    // The last snapshot must not be dropped by the room: send it as soon as the room takes one.
+    publishTimer = setTimeout(() => publish(true), wait);
+    return;
+  }
+  friend.send('snap', packSlamSnapshot(run, hostEvents));
+  hostEvents = [];
+  lastPublish = performance.now();
+}
+/** Between the host's snapshots the guest's screen keeps things moving the way they were going,
+ * for a moment, so running and falling look smooth. The next snapshot puts everything back exactly. */
+let lastSnapshot = -Infinity;
+function glide(dt, now) {
+  if (now - lastSnapshot > 120) return;
+  const wall = COURT - HALF_W;
+  for (const p of run.players) {
+    if (p.dunk || p.hang > 0) continue;
+    p.x = Math.max(-wall, Math.min(wall, p.x + p.vx * dt));
+    if (!p.ground) {
+      p.vy -= GRAVITY * dt;
+      p.y = Math.max(0, p.y + p.vy * dt);
+    }
+  }
+  const b = run.ball;
+  if (b.owner >= 0) Object.assign(b, handOf(run.players[b.owner]));
+  else if (!b.flight) {
+    b.vy -= BALL_G * dt;
+    b.x = Math.max(-COURT + BALL_R, Math.min(COURT - BALL_R, b.x + b.vx * dt));
+    b.y = Math.max(BALL_R, b.y + b.vy * dt);
+  }
+}
+/** The guest's buttons: presses add up until the next message so none is lost. */
+function sendFriendInput(input, now) {
+  // The guest sees the court from the other side: its right is the host's left.
+  friendIn.x = -input.x;
+  friendIn.shoot = !!input.shoot;
+  friendIn.turbo = !!input.turbo;
+  friendIn.jump ||= !!input.jump || !!pressed[0].jump;
+  friendIn.super ||= !!input.super || !!pressed[0].super;
+  friendIn.tap ||= !!input.tap || !!pressed[0].shoot;
+  for (const p of pressed) p.jump = p.super = p.shoot = false;
+  if (now - lastInput < 50) return;
+  friend.send('input', { ...friendIn });
+  lastInput = now;
+  friendIn.jump = friendIn.super = friendIn.tap = false;
+}
 
 let last = performance.now(), accumulator = 0;
 function frame(now) {
@@ -408,6 +520,11 @@ function frame(now) {
     count -= dt;
     $('count-digit').textContent = String(Math.max(1, Math.ceil(count)));
     if (count <= 0) goAfterCount();
+  } else if (phase === 'run' && guest()) {
+    // Only the host runs the game. The guest sends its buttons and draws the snapshots.
+    sendFriendInput(readInputs(pads)[0], now);
+    glide(dt, now);
+    accumulator = 0;
   } else if (phase === 'run') {
     const inputs = readInputs(pads);
     // Presses from keys, controllers and touch are kept until a step has seen them: on a fast
@@ -417,6 +534,8 @@ function frame(now) {
       if (input.super) pressed[i].super = true;
       if (input.tap) pressed[i].shoot = true;
     });
+    // The friend's presses are kept in pressed[1] now, so they count once.
+    if (friendMatch) remoteInput = { ...remoteInput, jump: false, super: false, tap: false };
     accumulator += dt;
     while (phase === 'run' && accumulator >= 1 / 120) {
       const now = inputs.map((input, i) => ({ ...input, jump: !!pressed[i].jump, super: !!pressed[i].super, shoot: input.shoot || !!pressed[i].shoot }));
@@ -424,23 +543,22 @@ function frame(now) {
       // Each press counts once.
       for (const p of pressed) p.jump = p.super = p.shoot = false;
       accumulator -= 1 / 120;
+      if (friendMatch) hostEvents.push(...events);
       for (const e of events) {
-        const sound = SOUNDS[e.type]?.(e);
-        if (sound) sfx(sound);
-        view.effect(e, run);
-        if (e.type === 'score') scoreCall(e);
-        else if (e.type === 'bloom') shout((two || e.who === 1 ? names[e.who].toUpperCase() + ' IS ' : "YOU'RE ") + 'IN BLOOM!', '🌸', '#ff8fab');
-        else if (e.type === 'block' && e.dunk) shout('DENIED!', '✋', '#8fd6ff');
-        else if (e.type === 'drop') notice('✨ A golden seed! Grab it!');
-        else if (e.type === 'sudden') { shout('NEXT BASKET WINS!', '⏱️', '#ffd43b'); notice('Tie game! Next basket wins.', 2.4); }
-        else if (e.type === 'shoot' && e.quality === 'off' && e.who === 0 && !two) notice(touchDevice ? 'Let go of 🏀 at the top of the jump!' : 'Let go at the top of the jump!');
-        else if (e.type === 'gift') gift(e);
-        else if (e.type === 'final') { setPhase('end'); endWait = 1.6; }
+        happened(e);
+        if (e.type === 'gift') gift(e);
+        else if (e.type === 'final') {
+          // The friend's screen gets the winning basket before the final whistle.
+          if (friendMatch) publish(true);
+          finalWhistle();
+        }
       }
     }
+    if (friendMatch && phase === 'run' && now - lastPublish >= 60) publish();
   } else {
     accumulator = 0;
-    if (phase === 'end' && (endWait -= dt) <= 0) gameOver();
+    // The guest waits for the host's final score.
+    if (phase === 'end' && !guest() && (endWait -= dt) <= 0) gameOver();
   }
   if (phase !== 'menu' && phase !== 'loading') paintHud();
   if (flashFor > 0 && (flashFor -= dt) <= 0) notice('', 0);
@@ -449,11 +567,166 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Play with a friend, each on their own device, through a room online or on the same Wi-Fi.
+function paintRoom() {
+  const players = room.players || [];
+  const host = !!room.host;
+  const active = !!room.active;
+  const code = room.code || '';
+  const ready = players.length === 2;
+  $('friend-status').textContent = room.status ||
+    (!active ? 'Start a room, or type a room code to join.' :
+      !room.connected ? 'Connecting to the room…' :
+      !ready ? 'Waiting for your friend…' :
+      host ? 'Your friend is here! Start the game when you are ready.' : 'Connected! Waiting for your friend to start.');
+  $('friend-roster').textContent = room.connected
+    ? players.map(p => p.id === room.id ? 'You' : 'Friend').join(' · ') : '';
+  for (const id of ['friend-host', 'friend-wifi-host', 'friend-wifi-join']) $(id).hidden = active;
+  $('friend-code-row').hidden = active;
+  $('friend-start').hidden = !host || !room.connected;
+  $('friend-start').disabled = !ready;
+  $('friend-wifi-add').hidden = !host || room.mode !== 'wifi-host' || ready;
+  $('friend-wifi-add').disabled = !!room.pairing;
+  const invite = new URL('index.html', location.href);
+  invite.searchParams.delete('debug');
+  invite.searchParams.set('room', code);
+  $('friend-invite-row').hidden = !code || !host || ready;
+  $('friend-invite').href = invite.href;
+  $('friend-invite').textContent = invite.href;
+  $('friend-code-show').hidden = !code || !host || ready;
+  $('friend-code-show').textContent = code ? 'Room code: ' + code.toUpperCase() : '';
+  // The host picks the court; the guest plays on it.
+  $('friend-courts').hidden = !!active && !host;
+  courtButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(i + 1 === mode)));
+}
+const courtButtons = [...document.querySelectorAll('#friend-courts button')];
+for (const button of courtButtons) button.addEventListener('click', () => {
+  mode = difficulty(+button.value);
+  paintRoom();
+});
+function friendPanel() {
+  clearTimeout(publishTimer);
+  friendMatch = false;
+  two = false;
+  tour = null;
+  setBuddy();
+  freshRun();
+  setPhase('friends');
+  $('eyebrow').textContent = 'LITTLE SPROUTS · FRIEND GAME';
+  $('headline').textContent = 'Hoops with a friend';
+  $('description').textContent = 'Each of you plays on your own screen.';
+  $('target').hidden = true;
+  $('how').hidden = true;
+  notice('');
+  paintRoom();
+}
+function startFriendRun(settings, host) {
+  friendMatch = true;
+  two = false;
+  tour = null;
+  mode = settings.mode;
+  // Both screens start from the same seed. The host's run has no bot: the friend plays buddy 1.
+  run = makeRun(mode, false, true, settings.seed);
+  view.reset();
+  snapCamera = true;
+  remoteInput = idle();
+  friendIn = idle();
+  hostEvents = [];
+  lastPublish = lastInput = -Infinity;
+  setBuddy();
+  if (!host) {
+    // On the guest's screen the guest is buddy 0 and shoots at the right hoop, like the host does.
+    // The host starts with the ball, so here the friend (buddy 1) holds it until the first snapshot.
+    run.ball.owner = run.ball.last = 1;
+  }
+  paintHud();
+  if (host) publish(true);
+  countIn(run.court.name, play, 2);
+}
+function useSnapshot(data) {
+  const raw = readSlamSnapshot(data);
+  if (!raw || raw.mode !== run.mode || raw.time < run.time || phase === 'win') return;
+  const state = mirrorSnapshot(raw);
+  lastSnapshot = performance.now();
+  run.time = state.time;
+  run.clock = state.clock;
+  run.sudden = state.sudden;
+  run.score = state.score;
+  run.players.forEach((p, i) => Object.assign(p, state.players[i]));
+  Object.assign(run.ball, state.ball);
+  run.seeds = state.seeds;
+  for (const e of state.events) {
+    happened(e);
+    if (e.type === 'gift') superReady(e.who);
+  }
+}
+const friend = makeSlamFriends({
+  kind: () => buddyKind(),
+  update(next) { room = next; if (phase === 'friends') paintRoom(); },
+  roster(players) {
+    if (friendMatch && players.length < 2) {
+      friendPanel();
+      $('friend-status').textContent = 'Your friend left. Invite them back to play again.';
+    }
+  },
+  event(data) {
+    if (!data) return;
+    if (data.t === 'hi' && BUDDIES.includes(data.kind)) {
+      friendKind = data.kind;
+      if (friendMatch) setBuddy();
+    } else if (data.t === 'start' && !room.host) {
+      const settings = readSlamStart(data);
+      if (settings && room.players?.length === 2) startFriendRun(settings, false);
+    } else if (data.t === 'input' && room.host && friendMatch) {
+      const input = readSlamInput(data);
+      // A press waits for the host's next frame even if newer controls arrive first.
+      if (input) for (const b of ['jump', 'tap', 'super']) input[b] ||= remoteInput[b];
+      if (input) remoteInput = input;
+    } else if (data.t === 'snap' && guest()) {
+      useSnapshot(data);
+    } else if (data.t === 'over' && guest() && phase !== 'win') {
+      const over = readSlamOver(data);
+      if (!over) return;
+      run.done = true;
+      run.winner = 1 - over.winner;
+      run.score = [over.score[1], over.score[0]];
+      gameOver();
+    } else if (data.t === 'pause-request' && room.host && friendMatch) pause();
+    else if (data.t === 'pause' && guest()) pause(true);
+    else if (data.t === 'resume-request' && room.host && friendMatch && phase === 'pause') $('play').click();
+    else if (data.t === 'resume' && guest() && phase === 'pause') countIn('Back to the game', play, 1);
+  },
+  lost() { if (friendMatch || phase === 'friends') friendPanel(); },
+});
+$('friend').onclick = friendPanel;
+$('friend-host').onclick = () => friend.host();
+$('friend-wifi-host').onclick = () => friend.hostWifi();
+$('friend-wifi-join').onclick = () => friend.guestWifi();
+$('friend-wifi-add').onclick = () => friend.add();
+$('friend-join').onclick = () => {
+  const code = roomCode($('friend-code').value.trim().toLowerCase());
+  if (code) friend.join(code);
+  else $('friend-status').textContent = 'Type the four-letter room code from your friend.';
+};
+$('friend-start').onclick = () => {
+  if (!room.host || room.players?.length !== 2) return;
+  const settings = { mode, seed: (Math.random() * 0x100000000) >>> 0 };
+  friend.send('start', settings);
+  startFriendRun(settings, true);
+};
+$('friend-back').onclick = () => { friend.leave(); friendKind = 'bear'; home(); };
+$('friend-copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('friend-invite').href);
+    $('friend-status').textContent = 'Invite link copied!';
+  } catch { $('friend-status').textContent = 'Copy the invite address shown above.'; }
+};
+
 for (const i of [0, 1]) $('card' + i).style.setProperty('--player', COLORS[i]);
 setBuddy();
 setPhase('loading');
 $('play').disabled = true;
-if (new URLSearchParams(location.search).has('debug')) window.__slam = { run: () => run, phase: () => phase };
+if (new URLSearchParams(location.search).has('debug')) window.__slam = { run: () => run, phase: () => phase, room: () => room };
 if (!quiz.live) {
   document.documentElement.setAttribute('data-pad-standalone', '');
   void import('../../lib/pad.js?v=offline4');
@@ -461,5 +734,9 @@ if (!quiz.live) {
 quiz.ready().then(ready => {
   learning = ready;
   home();
+  if (invitedRoom && !learning) {
+    friendPanel();
+    friend.join(invitedRoom);
+  }
 });
 requestAnimationFrame(frame);
