@@ -30,6 +30,8 @@ const result = await build({
         // the page's import map) never joins the app bundle. It keeps its ?v= tag for the caching proxy.
         const file = resolve(args.resolveDir, clean);
         if (file.endsWith('/games/chase3d.js')) return { path: `/games/chase3d.js${args.path.slice(clean.length)}`, external: true };
+        // Moon shot's shootout loads on its own when it is played, for the same reason.
+        if (file.endsWith('/app/moon-shootout.mjs')) return { path: `/app/moon-shootout.mjs${args.path.slice(clean.length)}`, external: true };
         return { path: file };
       });
     }

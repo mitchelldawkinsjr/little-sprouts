@@ -46,7 +46,6 @@ import { canSpeak } from '../lib/speech.js?v=offline4';
 import { makePlayFullscreen } from '../lib/play-fullscreen.mjs';
 import { mountCatch, mountLanes, mountRace, mountRocket, pokeRocket, stopArcade } from '../games/arcade.js?v=gear2-sfx1-h1';
 import { mountLunar } from '../games/lunar.js?v=moon-shoot1';
-import { moonReadyBody, wireMoonReady, startMoonShootout, stopMoonShootout, answerMoonShootout, finishMoonShootout } from './moon-shootout.mjs?v=shoot1';
 import { mountHoop, stopHoop } from '../games/hoop.js?v=hoop-trio-r2-sfx1';
 import { lightMarkSlots, mountLight, stopLight } from '../games/light.js?v=light-pace-icons-sfx1';
 import { mountHook, stopHook } from '../games/hook.js?v=ask-first2-r2-sfx1';
@@ -131,7 +130,7 @@ export function registerMounts(rt) {
     prepareSort,
     prepareMerge,
     stopLunar,
-    answerMoonShootout: (ok, b) => answerMoonShootout(rt, ok, b),
+    answerMoonShootout: (ok, b) => rt.moonMod?.then(m => m.answerMoonShootout(rt, ok, b)),
     clearLight,
     clearTimers,
     laneDriveSpeed,
@@ -394,8 +393,23 @@ export function registerMounts(rt) {
   function shelfPanel(available, openId, nextId) {
     return shelfPanelHtml(available, openId, nextId, gameCard, rt.homeSort || 'featured');
   }
+  // The Moon shot shootout lives in its own file (app/moon-shootout.mjs), loaded the first time it is
+  // needed so the app bundle stays inside its size budget. It is part of the offline pack like every app file.
+  function loadMoon() {
+    rt.moonMod ??= import('./moon-shootout.mjs?v=shoot1').then(m => { m.use({ applyRound, mountLunar, esc }); return m; });
+    rt.moonMod.catch(() => { rt.moonMod = null; });
+    return rt.moonMod;
+  }
+  function moonFailed(g) {
+    if (rt.game !== g) return;
+    // Without the shootout file, the classic round still plays.
+    g.shootout = '';
+    g.classic = true;
+    rt.question();
+  }
   function stopLunar() {
-    stopMoonShootout(rt);
+    clearInterval(rt.moonTick);
+    clearTimeout(rt.moonWait);
     rt.lunarCourt?.destroy();
     rt.lunarCourt = null;
   }
@@ -1217,7 +1231,7 @@ export function registerMounts(rt) {
       : (reach && g.mode === 'lanes' ? 'Step into the lane with the word. You get 10 seconds to get there.' : g.freePlay ? 'Drive into the star.' : 'Drive to the word.');
     if (race && g.phase === 'ready') body = raceReadyBody();
     else if (rocket) body = `<div id="rocketShow">${g.show || ''}</div><div id="arcade"></div><div class="choices" id="rocketChoices">${picks}</div>`;
-    else if (lunar && g.phase === 'ready') body = moonReadyBody(rt, g);
+    else if (lunar && g.phase === 'ready') body = '<div id="moonReady"><p class="hint">Getting the court ready…</p></div>';
     else if (lunar && g.shootout) body = `<div id="arcade"></div><div id="askShow"></div><div class="choices" id="askChoices" hidden></div>${g.shootout === 'practice' ? '<button class="quiet" id="moonDone">Done practicing</button>' : ''}`;
     else if (lunar) {
       const court = g.level >= 3 ? 'The hoop drifts, and a rock is in the way.' : g.level >= 2 ? 'The hoop drifts.' : 'The hoop stays still.';
@@ -2708,10 +2722,18 @@ export function registerMounts(rt) {
         }
       });
     }
-    if (lunar && g.phase === 'ready') wireMoonReady(rt, g);
-    else if (lunar && g.shootout) {
-      startMoonShootout(rt, g);
-      if ($('#moonDone')) $('#moonDone').onclick = () => finishMoonShootout(rt, g, { stopped: true });
+    if (lunar && g.phase === 'ready') {
+      loadMoon().then(m => {
+        if (rt.game !== g || g.phase !== 'ready' || !$('#moonReady')) return;
+        $('#moonReady').outerHTML = m.moonReadyBody(rt, g);
+        m.wireMoonReady(rt, g);
+      }, () => moonFailed(g));
+    } else if (lunar && g.shootout) {
+      loadMoon().then(m => {
+        if (rt.game !== g || g.finished) return;
+        m.startMoonShootout(rt, g);
+        if ($('#moonDone')) $('#moonDone').onclick = () => m.finishMoonShootout(rt, g, { stopped: true });
+      }, () => moonFailed(g));
     } else if (lunar) {
       rt.lunarCourt = mountLunar($('#arcade'), {
         body: g.world,

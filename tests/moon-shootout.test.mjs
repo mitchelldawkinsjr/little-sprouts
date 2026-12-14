@@ -180,17 +180,23 @@ test('Moon shot shootout: the host offers the shootout, keeps the classic round,
   const round = readFileSync(new URL('../app/round.mjs', import.meta.url), 'utf8');
   const host = readFileSync(new URL('../app/moon-shootout.mjs', import.meta.url), 'utf8');
   const court = readFileSync(new URL('../games/lunar.js', import.meta.url), 'utf8');
-  assert.match(mounts, /lunar && g\.phase === 'ready'\) body = moonReadyBody/);
-  assert.match(mounts, /startMoonShootout\(rt, g\)/);
+  const bundle = readFileSync(new URL('../tools/build/bundle.mjs', import.meta.url), 'utf8');
+  assert.match(mounts, /\.outerHTML = m\.moonReadyBody\(rt, g\)/);
+  assert.match(mounts, /m\.startMoonShootout\(rt, g\)/);
   assert.match(mounts, /armShot\(b\)/, 'the classic answer-then-shoot round is still there');
   assert.match(round, /g\.mode === 'lunar' && g\.shootout\)[\s\S]{0,80}if \(!g\.asking\) return;/);
   assert.match(host, /id="moonTimed"/);
   assert.match(host, /id="moonPractice"/);
   assert.match(host, /id="moonClassic"/);
-  assert.match(host, /applyRound\(rt\.p\(\), 'lunar'/);
+  assert.match(host, /D\.applyRound\(rt\.p\(\), 'lunar'/);
   for (const hook of ['nextSpot', 'onReady', 'setHud', 'setGolden', 'farLine', 'get busy']) assert.ok(court.includes(hook), `court has ${hook}`);
-  // Every module the shootout loads has a matching cache-bust, so a reload never mixes versions.
-  assert.equal(new Set([...mounts.matchAll(/games\/lunar\.js\?v=([\w-]+)/g), ...host.matchAll(/games\/lunar\.js\?v=([\w-]+)/g)].map(m => m[1])).size, 1);
+  // The shootout loads on demand and stays out of the app bundle, which is near its size budget.
+  assert.match(mounts, /import\('\.\/moon-shootout\.mjs\?v=/);
+  assert.doesNotMatch(mounts + round, /from '\.\/moon-shootout\.mjs/);
+  assert.match(bundle, /\/app\/moon-shootout\.mjs/);
+  // It takes the app's own court and helpers, so no second copy of them loads.
+  assert.doesNotMatch(host, /from '\.\.\/(games\/lunar\.js|logic\.mjs)|from '\.\/runtime/);
+  assert.match(mounts, /m\.use\(\{ applyRound, mountLunar, esc \}\)/);
 });
 
 test('Moon shot shootout: same seed, same spots', () => {

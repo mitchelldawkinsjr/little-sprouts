@@ -6,10 +6,14 @@
  * This file joins them to the app: the start card, the HUD, the bonus-ball questions,
  * learning stars and the result screen.
  */
-import { applyRound } from '../logic.mjs?v=offline1';
 import { SHOOTOUT, createShootout, pickSpot, clockText, shootoutBoard, shootoutStandings } from '../logic/shootout.mjs?v=shoot1';
-import { mountLunar } from '../games/lunar.js?v=moon-shoot1';
-import { $, esc } from './runtime.mjs?v=lean-r2';
+
+// This file loads on its own when Moon shot starts, so it stays out of the app bundle. The app's own
+// applyRound, mountLunar and esc come in through use(), so nothing the bundle already has loads twice.
+const D = {};
+export function use(deps) { Object.assign(D, deps); }
+const $ = s => document.querySelector(s);
+const esc = s => D.esc(s);
 
 const BOARD_KEY = 'sprouts-moon-board';
 
@@ -90,7 +94,7 @@ export function startMoonShootout(rt, g) {
     const tally = $('#moonTally');
     if (tally) tally.textContent = timed ? `${clockText(s.left)} · ${s.score}` : `Practice · ${s.score}`;
   };
-  const court = rt.lunarCourt = mountLunar($('#arcade'), {
+  const court = rt.lunarCourt = D.mountLunar($('#arcade'), {
     body: g.world,
     aim: true,
     learn: false,
@@ -256,7 +260,7 @@ export function finishMoonShootout(rt, g, { stopped = false } = {}) {
   const asked = Math.max(0, s.asked);
   const right = Math.min(asked, s.right);
   if (asked > 0) {
-    Object.assign(rt.p(), applyRound(rt.p(), 'lunar', g.key, asked, right));
+    Object.assign(rt.p(), D.applyRound(rt.p(), 'lunar', g.key, asked, right));
   }
   let mark = '';
   let board = '';

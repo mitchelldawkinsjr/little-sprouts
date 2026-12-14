@@ -40,7 +40,6 @@ import {
 import { canSpeak, commonLines, prefetchSpeech } from '../lib/speech.js?v=offline4';
 import { stopArcade } from '../games/arcade.js?v=gear2-sfx1-h1';
 import { stopHoop } from '../games/hoop.js?v=hoop-trio-r2-sfx1';
-import { shootLine } from './moon-shootout.mjs?v=shoot1';
 import { stopHook } from '../games/hook.js?v=ask-first2-r2-sfx1';
 import { stopSky } from '../games/sky.js?v=ask-first2-r2-sfx1';
 import { stopPlanet } from '../games/planet.js?v=sky-rocks2-sfx1';
@@ -454,7 +453,7 @@ export function registerRound(rt) {
         g.subject = null;
         g.math = null;
         g.target = '';
-        g.prompt = shootLine(g);
+        g.prompt = g.shootout === 'timed' ? 'Score all you can in 2 minutes.' : 'Practice your shots. No clock.';
         g.options = [];
         g.show = '';
         g.render = x => esc(String(x));
