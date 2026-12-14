@@ -1,7 +1,10 @@
 import { sfx } from '../../lib/game-sound.mjs?v=audio2';
 import { BUDDIES, buddyKind } from '../../lib/buddy3d.mjs?v=gear2';
 import { readPad } from '../../lib/pad-core.mjs';
-import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
+import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch4';
+import { loadControls, padDown, padValue } from '../../lib/control-map.mjs?v=1';
+import { wireButtons } from '../../lib/controls-panel.mjs?v=1';
+import { CONTROLS, KEYS } from './controls.mjs?v=1';
 import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
 import { garageChoice, saveGarageChoice } from '../sketchbook/garage.mjs';
@@ -29,6 +32,8 @@ let kinds = ['fox', 'bear'], rivalName = 'Bear';
 // The car comes from the Sketchpad Mega Ramp garage, and the pick is shared with that game.
 const store = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
 let myCar = garageChoice(store).id, rivalCar = 'sports';
+// Which controller button does which move, and where the screen buttons sit (Buttons in the menu).
+let controls = loadControls(store, CONTROLS);
 // Play with a friend: room is the connection's state. In a match the host runs it, and
 // the guest sends its pedals and buttons (friendIn) and draws the host's snapshots.
 const idle = () => ({ throttle: 0, steer: 0, boost: false, jump: false, flip: false });
@@ -47,15 +52,14 @@ const touch = attachTouchControls({
   half: 'left',
   tint: '#5aa8ff',
   hints: { move: 'Drive' },
-  buttons: [
-    { id: 'jump', label: '⬆️', slot: 0, radius: 38 },
-    { id: 'boost', label: '🔥', slot: 1, radius: 34 },
-    { id: 'flip', label: '🔄', slot: 2, radius: 34 },
-  ],
-  ignore: '#menu, #levels, #hud, #count, #sprouts-quiz',
+  buttons: CONTROLS.actions.filter(a => a.touch).map(a => a.touch),
+  layout: controls.touch,
+  ignore: '#menu, #levels, #hud, #count, #sprouts-quiz, .sprouts-controls, .sprouts-touch-edit',
   onFirstTouch() { touchDevice = true; syncTouch(); },
 });
 const modes = [...$('levels').querySelectorAll('button')];
+// Buttons: a child picks which controller button does each move and where the screen buttons sit.
+const buttons = wireButtons({ spec: CONTROLS, store, touch, button: $('buttons'), menu: $('menu'), onChange(next) { controls = next; } });
 
 /** The learner's buddy comes from the saved profile; the rival is the next buddy after it (ADR 0001). */
 function setBuddy() {
@@ -114,6 +118,7 @@ function syncTouch() {
   touch.setVisible(phase === 'run' || phase === 'goal');
   $('how').dataset.device = touchDevice ? 'touch' : 'keys';
   $('how').toggleAttribute('data-pad', padCount() > 0);
+  buttons.paint();
 }
 addEventListener('gamepadconnected', syncTouch);
 addEventListener('gamepaddisconnected', syncTouch);
@@ -140,6 +145,8 @@ function setPhase(next) {
   $('pause').disabled = phase !== 'run' && phase !== 'count';
   $('count').hidden = phase !== 'count';
   $('quit').hidden = phase !== 'pause';
+  $('buttons').hidden = phase !== 'menu' && phase !== 'pause';
+  if (!['menu', 'pause'].includes(phase) && buttons.panel.isOpen) buttons.panel.close();
   document.documentElement.style.touchAction = document.body.style.touchAction = live ? 'none' : 'auto';
   syncTouch();
   levelButtons();
@@ -317,12 +324,8 @@ function matchOver() {
   $('play').focus();
 }
 
-// Keyboard: WASD or the arrows drive, Space jumps (again in the air to flip), F or L flips,
+// Keyboard (controls.mjs): WASD or the arrows drive, Space jumps (again in the air to flip), F or L flips,
 // Shift or K boosts, C swaps the camera, P or Esc pauses.
-const KEYS = {
-  gas: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  jump: ['Space', 'KeyJ'], flip: ['KeyF', 'KeyL'], boost: ['ShiftLeft', 'ShiftRight', 'KeyK'],
-};
 const ALL = new Set(Object.values(KEYS).flat());
 const keys = new Set();
 const pressed = { jump: false, flip: false };
@@ -343,8 +346,9 @@ addEventListener('keyup', event => keys.delete(event.code));
 addEventListener('blur', resetInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
 
-// Controllers: left stick steers, RT drives (or push the stick up), LT backs up, A jumps
-// (again in the air to flip), X flips, B or RB boosts, Y swaps the camera, Start pauses.
+// Controllers: the left stick steers (push it up to drive), Start pauses, and the buttons follow
+// this device's map (controls.mjs; a child can change it in Buttons): gas, back up, jump (again in
+// the air to flip), flip, boost, and the ball camera.
 const padWas = [];
 function readPads() {
   let pads = [];
@@ -352,16 +356,17 @@ function readPads() {
   return pads.map((raw, i) => {
     const pad = readPad(raw);
     const was = padWas[i] || {};
-    const now = { jump: pad.a > .5, flip: pad.x > .5, cam: pad.y > .5, start: pad.start > .5 };
+    const map = controls.pad;
+    const now = { jump: padDown(pad, map.jump), flip: padDown(pad, map.flip), cam: padDown(pad, map.cam), start: pad.start > .5 };
     padWas[i] = now;
     const edge = b => now[b] && !was[b];
     const stickX = Math.abs(pad.lx) > .2 ? pad.lx : (pad.right > .5) - (pad.left > .5);
     const stickY = Math.abs(pad.ly) > .45 ? -pad.ly : (pad.up > .5) - (pad.down > .5);
-    const triggers = pad.rt - pad.lt;
+    const triggers = padValue(pad, map.gas) - padValue(pad, map.back);
     return {
       throttle: Math.abs(triggers) > .1 ? triggers : stickY,
       steer: stickX,
-      boost: pad.b > .5 || pad.rb > .5,
+      boost: padDown(pad, map.boost),
       jump: edge('jump'), flip: edge('flip'), cam: edge('cam'), start: edge('start'),
     };
   });
@@ -653,7 +658,7 @@ $('cars').hidden = true;
 if (new URLSearchParams(location.search).has('debug')) window.__carBall = { match: () => match, phase: () => phase, room: () => room };
 if (!quiz.live) {
   document.documentElement.setAttribute('data-pad-standalone', '');
-  void import('../../lib/pad.js?v=offline4');
+  void import('../../lib/pad.js?v=offline5');
 }
 quiz.ready().then(ready => {
   learning = ready;

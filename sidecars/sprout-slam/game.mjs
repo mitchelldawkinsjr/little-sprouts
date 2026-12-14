@@ -1,7 +1,10 @@
 import { sfx } from '../../lib/game-sound.mjs?v=audio2';
 import { BUDDIES, buddyKind } from '../../lib/buddy2d.mjs?v=gear2';
 import { readPad } from '../../lib/pad-core.mjs';
-import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
+import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch4';
+import { loadControls, padDown } from '../../lib/control-map.mjs?v=1';
+import { wireButtons } from '../../lib/controls-panel.mjs?v=1';
+import { CONTROLS, KEYS } from './controls.mjs?v=1';
 import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
 import { BALL_G, BALL_R, COURT, COURTS, GRAVITY, HALF_W, MODES, difficulty, giveSuper, handOf, makeRun, step } from './logic.mjs?v=2';
@@ -43,20 +46,21 @@ const canvas = $('world');
 const ctx = canvas.getContext('2d');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const view = makeView(ctx, { reduced });
+// Which controller button does each move, and where the screen buttons sit (Buttons in the menu).
+const store = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
+let controls = loadControls(store, CONTROLS);
 const touch = attachTouchControls({
   half: 'left',
   tint: '#f08a24',
   hints: { move: 'Move' },
-  buttons: [
-    { id: 'jump', label: '⬆️', slot: 0, radius: 36 },
-    { id: 'super', label: '⭐', slot: 1, radius: 30 },
-    { id: 'shoot', label: '🏀', slot: 2, radius: 40 },
-    { id: 'turbo', label: '💨', slot: 3, radius: 32 },
-  ],
-  ignore: '#menu, #levels, #hud, #count, #sprouts-quiz',
+  buttons: CONTROLS.actions.filter(a => a.touch).map(a => a.touch),
+  layout: controls.touch,
+  ignore: '#menu, #levels, #hud, #count, #sprouts-quiz, .sprouts-controls, .sprouts-touch-edit',
   onFirstTouch() { touchDevice = true; syncTouch(); },
 });
 const modes = [...$('levels').querySelectorAll('button')];
+// Buttons: a child picks which controller button does each move and where the screen buttons sit.
+const buttons = wireButtons({ spec: CONTROLS, store, touch, button: $('buttons'), menu: $('menu'), onChange(next) { controls = next; } });
 
 function fit() {
   const ratio = Math.min(2, devicePixelRatio || 1);
@@ -106,6 +110,7 @@ function syncTouch() {
   touch.setVisible(phase === 'run');
   $('how').dataset.device = touchDevice ? 'touch' : 'keys';
   $('how').toggleAttribute('data-pad', padCount() > 0);
+  buttons.paint();
   // Two players share one keyboard, or a controller each. Learning play stays one learner.
   $('two').hidden = learning || phase !== 'menu' || (touchDevice && !padCount());
   $('tour').hidden = phase !== 'menu';
@@ -133,6 +138,8 @@ function setPhase(next) {
   $('pause').disabled = phase !== 'run' && phase !== 'count';
   $('count').hidden = phase !== 'count';
   $('quit').hidden = phase !== 'pause';
+  $('buttons').hidden = phase !== 'menu' && phase !== 'pause';
+  if (!['menu', 'pause'].includes(phase) && buttons.panel.isOpen) buttons.panel.close();
   document.documentElement.style.touchAction = document.body.style.touchAction = live ? 'none' : 'auto';
   syncTouch();
   levelButtons();
@@ -361,17 +368,7 @@ function finishOrHome() {
   } else home();
 }
 
-// Alone, any of the keys works. With two players, P1 has the left of the keyboard, P2 the right.
-const KEYS = {
-  solo: [{
-    left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
-    jump: ['Space', 'ArrowUp', 'KeyW'], shoot: ['KeyJ', 'KeyZ', 'Enter'], super: ['KeyK', 'KeyX'], turbo: ['KeyL', 'KeyC', 'ShiftLeft', 'ShiftRight'],
-  }],
-  two: [
-    { left: ['KeyA'], right: ['KeyD'], jump: ['KeyW', 'Space'], shoot: ['KeyF'], super: ['KeyG'], turbo: ['KeyH'] },
-    { left: ['ArrowLeft'], right: ['ArrowRight'], jump: ['ArrowUp'], shoot: ['Period', 'Numpad1'], super: ['Slash', 'Numpad2'], turbo: ['Comma', 'Numpad3', 'ShiftRight'] },
-  ],
-};
+// Keys (controls.mjs): alone, any of them works. With two players, P1 has the left of the keyboard, P2 the right.
 // Jump and super are presses. Shoot is held, but a press is kept until a step sees it, so a
 // quick tap never slips between two frames.
 const PRESSES = ['jump', 'super', 'shoot'];
@@ -396,7 +393,8 @@ addEventListener('keyup', event => keys.delete(event.code));
 addEventListener('blur', resetInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
 
-// Controllers: stick or d-pad moves, A jumps, X or B shoots (held), RB or Y super, LB, LT or RT turbo, Start pauses.
+// Controllers: stick or d-pad moves, Start pauses, and the buttons follow this device's map
+// (controls.mjs; a child can change it in Buttons): jump, shoot (held), super slam, turbo (held).
 const padWas = [];
 function readPads() {
   let pads = [];
@@ -404,14 +402,15 @@ function readPads() {
   return pads.map((raw, i) => {
     const pad = readPad(raw);
     const was = padWas[i] || {};
-    const now = { jump: pad.a > .5, super: pad.rb > .5 || pad.y > .5, shoot: pad.x > .5 || pad.b > .5, start: pad.start > .5 };
+    const map = controls.pad;
+    const now = { jump: padDown(pad, map.jump), super: padDown(pad, map.super), shoot: padDown(pad, map.shoot), start: pad.start > .5 };
     padWas[i] = now;
     const edge = b => now[b] && !was[b];
     const stick = Math.abs(pad.lx) > .3;
     return {
       x: stick ? pad.lx : (pad.right > .5) - (pad.left > .5),
       jump: edge('jump'), super: edge('super'), shoot: now.shoot, tap: edge('shoot'), start: edge('start'),
-      turbo: pad.lb > .5 || pad.lt > .5 || pad.rt > .5,
+      turbo: padDown(pad, map.turbo),
     };
   });
 }
@@ -758,7 +757,7 @@ $('play').disabled = true;
 if (new URLSearchParams(location.search).has('debug')) window.__slam = { run: () => run, phase: () => phase, room: () => room };
 if (!quiz.live) {
   document.documentElement.setAttribute('data-pad-standalone', '');
-  void import('../../lib/pad.js?v=offline4');
+  void import('../../lib/pad.js?v=offline5');
 }
 quiz.ready().then(ready => {
   learning = ready;
