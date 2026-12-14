@@ -3,7 +3,8 @@ import { makeBuddy } from '../../lib/buddy3d.mjs?v=gear2';
 import { applyRendererTier, isPerformanceTier, rendererOptions, resolveAutoQuality } from '../../lib/device-tier.mjs?v=low-end1';
 import { makeGarageBody, makeGarageWheelFace } from '../sketchbook/garage-models.mjs?v=sculpted1';
 import { garageVehicle } from '../sketchbook/garage.mjs';
-import { BALL, CAR, FIELD } from './logic.mjs?v=2';
+import { BALL, CAR, FIELD } from './logic.mjs?v=3';
+import { makeCrashBursts } from '../sketchbook/vehicle-crash.mjs';
 
 /** Team colors: the learner is blue, the rival is orange. Each goal is the color of the team that guards it. */
 export const COLORS = ['#2f7fe0', '#f08a2c'];
@@ -346,6 +347,10 @@ export function makeView(host, { reduced = still } = {}) {
     blasts.push({ glow, core, ring, life: 1.1 });
     if (!reduced) shake = 1;
   }
+  // A demolition: Mega Ramp's crash burst (orange fireball, sparks and smoke), a bit bigger.
+  // It uses three's older geometry names, so hand it today's.
+  const crash = makeCrashBursts({ ...THREE, SphereBufferGeometry: THREE.SphereGeometry, BoxBufferGeometry: THREE.BoxGeometry, TorusBufferGeometry: THREE.TorusGeometry },
+    scene, { performance: low, reduced });
   // A quick white puff where the ball is hit hard.
   const puffs = [];
   function puff(x, y, z, size) {
@@ -414,6 +419,7 @@ export function makeView(host, { reduced = still } = {}) {
       for (const m of confetti.splice(0)) scene.remove(m);
       for (const m of puffs.splice(0)) scene.remove(m);
       for (const b of blasts.splice(0)) for (const m of [b.glow, b.core, b.ring]) { scene.remove(m); m.material.dispose(); }
+      crash.clear();
       shake = 0;
     },
     effect(e, match) {
@@ -423,12 +429,20 @@ export function makeView(host, { reduced = still } = {}) {
         boom(b.x, b.y, b.z, COLORS[e.team]);
       } else if (e.type === 'hit' && (e.strength > .35 || e.super)) puff(e.x, e.y, e.z, e.super ? 2 : e.strength);
       else if (e.type === 'flip') puff(e.x, e.y + .5, e.z, .2);
+      else if (e.type === 'demo') {
+        crash.spawn({ x: e.x, y: Math.max(0, e.y - 1), z: e.z, strength: 2 });
+        if (!reduced) shake = Math.max(shake, .7);
+      }
     },
     draw(match, steer, dt, snap = false) {
       const t = match.time;
       match.cars.forEach((c, i) => {
         const v = cars[i];
         if (!v) return;
+        // Blown up: gone until it comes back on its own side.
+        const gone = c.demo > 0;
+        v.group.visible = v.shadow.visible = !gone;
+        if (gone) return;
         v.group.position.set(c.x, c.y, c.z);
         v.group.rotation.y = c.yaw;
         // A flip turns the car once over toward its direction; a blast tumbles it backwards once.
@@ -485,6 +499,7 @@ export function makeView(host, { reduced = still } = {}) {
         m.rotation.x += u.spin * dt; m.rotation.z += u.spin * dt * .7;
         if (u.life <= 0 || m.position.y < 0) { scene.remove(m); m.material.dispose(); confetti.splice(i, 1); }
       }
+      crash.update(dt);
       for (let i = puffs.length - 1; i >= 0; i--) {
         const m = puffs[i], u = m.userData;
         u.life -= dt;

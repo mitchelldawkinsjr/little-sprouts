@@ -49,6 +49,7 @@
           <button id="two" type="button" hidden>Two players</button>
           <button id="friend" type="button" hidden>🤝 Play with a friend</button>
           <button id="quit" type="button" hidden>Leave game</button>
+          <button id="buttons" type="button" hidden>🎮 Buttons</button>
         </div>
         <div id="friend-room" hidden>
           <p>Play a friend on another phone, tablet, or computer. Each of you plays on your own screen. No questions or stars in friend games.</p>
@@ -81,10 +82,10 @@
         <div id="how" data-device="keys">
           <ul class="moves" aria-label="Buttons">
             <li><span class="big" aria-hidden="true">🏃</span><b>Move</b><span class="chips"><kbd class="k">← →</kbd><kbd class="t">Slide</kbd><kbd class="p">Stick</kbd></span></li>
-            <li><span class="big" aria-hidden="true">🏀</span><b>Shoot</b><small>hold, let go at the top</small><span class="chips"><kbd class="k">J</kbd><kbd class="t">🏀</kbd><kbd class="p">X</kbd></span></li>
-            <li><span class="big" aria-hidden="true">⬆️</span><b>Jump</b><small>block!</small><span class="chips"><kbd class="k">Space</kbd><kbd class="t">⬆️</kbd><kbd class="p">A</kbd></span></li>
-            <li><span class="big" aria-hidden="true">💨</span><b>Turbo</b><small>hold</small><span class="chips"><kbd class="k">L</kbd><kbd class="t">💨</kbd><kbd class="p">LB</kbd></span></li>
-            <li><span class="big" aria-hidden="true">⭐</span><b>Super slam</b><small>when ⭐ is full</small><span class="chips"><kbd class="k">K</kbd><kbd class="t">⭐</kbd><kbd class="p">RB</kbd></span></li>
+            <li><span class="big" aria-hidden="true">🏀</span><b>Shoot</b><small>hold, let go at the top</small><span class="chips"><kbd class="k">J</kbd><kbd class="t">🏀</kbd><kbd class="p" data-action="shoot">X</kbd></span></li>
+            <li><span class="big" aria-hidden="true">⬆️</span><b>Jump</b><small>block!</small><span class="chips"><kbd class="k">Space</kbd><kbd class="t">⬆️</kbd><kbd class="p" data-action="jump">A</kbd></span></li>
+            <li><span class="big" aria-hidden="true">💨</span><b>Turbo</b><small>hold</small><span class="chips"><kbd class="k">L</kbd><kbd class="t">💨</kbd><kbd class="p" data-action="turbo">B · RB · RT</kbd></span></li>
+            <li><span class="big" aria-hidden="true">⭐</span><b>Super slam</b><small>when ⭐ is full</small><span class="chips"><kbd class="k">K</kbd><kbd class="t">⭐</kbd><kbd class="p" data-action="super">Y</kbd></span></li>
           </ul>
           <p class="tips">Close to the hoop, 🏀 dunks! No ball? 🏀 steals it. ✨ Grab the golden seed, answer right, and your ⭐ fills up!</p>
           <details>
@@ -99,6 +100,6 @@
     </section>
     <div id="count" hidden><strong id="count-digit"></strong><span id="count-label" role="status"></span></div>
   </main>
-  <script type="module" src="./game.mjs?v=3"></script>
+  <script type="module" src="./game.mjs?v=4"></script>
 </body>
 </html>

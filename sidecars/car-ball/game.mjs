@@ -1,15 +1,18 @@
 import { sfx } from '../../lib/game-sound.mjs?v=audio2';
 import { BUDDIES, buddyKind } from '../../lib/buddy3d.mjs?v=gear2';
 import { readPad } from '../../lib/pad-core.mjs';
-import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
+import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch4';
+import { loadControls, padDown, padValue } from '../../lib/control-map.mjs?v=1';
+import { wireButtons } from '../../lib/controls-panel.mjs?v=1';
+import { CONTROLS, KEYS } from './controls.mjs?v=1';
 import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
 import { garageChoice, saveGarageChoice } from '../sketchbook/garage.mjs';
-import { BALL, DRAW, MATCH_SECONDS, MODES, VEHICLES, afterGoal, botInput, difficulty, go, makeMatch, step, superKick } from './logic.mjs?v=2';
-import { COLORS, makeView } from './view.mjs?v=2';
+import { BALL, DRAW, MATCH_SECONDS, MODES, VEHICLES, afterGoal, botInput, difficulty, go, makeMatch, step, superKick } from './logic.mjs?v=3';
+import { COLORS, makeView } from './view.mjs?v=3';
 import {
-  carId, makeBallFriends, mirrorSnapshot, packBallSnapshot, readBallInput, readBallOver, readBallSnapshot, readBallStart, roomCode,
-} from './friends.mjs?v=1';
+  FRIEND_VERSION, carId, makeBallFriends, mirrorSnapshot, packBallSnapshot, readBallInput, readBallOver, readBallSnapshot, readBallStart, roomCode,
+} from './friends.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 // With no learner question from Little Sprouts (Arcade, this page on its own),
@@ -29,10 +32,12 @@ let kinds = ['fox', 'bear'], rivalName = 'Bear';
 // The car comes from the Sketchpad Mega Ramp garage, and the pick is shared with that game.
 const store = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
 let myCar = garageChoice(store).id, rivalCar = 'sports';
+// Which controller button does which move, and where the screen buttons sit (Buttons in the menu).
+let controls = loadControls(store, CONTROLS);
 // Play with a friend: room is the connection's state. In a match the host runs it, and
 // the guest sends its pedals and buttons (friendIn) and draws the host's snapshots.
 const idle = () => ({ throttle: 0, steer: 0, boost: false, jump: false, flip: false });
-let room = {}, friendMatch = false, friendKind = 'bear', friendCar = 'sports', remoteInput = idle(), friendIn = idle();
+let room = {}, friendMatch = false, friendVersion = 0, friendKind = 'bear', friendCar = 'sports', remoteInput = idle(), friendIn = idle();
 let pausedFrom = () => {}, lastPublish = -Infinity, lastInput = -Infinity, lastSnap = -Infinity, publishTimer, hostEvents = [];
 const invitedRoom = roomCode(new URLSearchParams(location.search).get('room'));
 const guest = () => friendMatch && !room.host;
@@ -47,15 +52,16 @@ const touch = attachTouchControls({
   half: 'left',
   tint: '#5aa8ff',
   hints: { move: 'Drive' },
-  buttons: [
-    { id: 'jump', label: '⬆️', slot: 0, radius: 38 },
-    { id: 'boost', label: '🔥', slot: 1, radius: 34 },
-    { id: 'flip', label: '🔄', slot: 2, radius: 34 },
-  ],
-  ignore: '#menu, #levels, #hud, #count, #sprouts-quiz',
+  buttons: CONTROLS.actions.filter(a => a.touch).map(a => a.touch),
+  // The gas pedal sits beside Boost: a thumb between them presses both.
+  chords: CONTROLS.chords,
+  layout: controls.touch,
+  ignore: '#menu, #levels, #hud, #count, #sprouts-quiz, .sprouts-controls, .sprouts-touch-edit',
   onFirstTouch() { touchDevice = true; syncTouch(); },
 });
 const modes = [...$('levels').querySelectorAll('button')];
+// Buttons: a child picks which controller button does each move and where the screen buttons sit.
+const buttons = wireButtons({ spec: CONTROLS, store, touch, button: $('buttons'), menu: [$('menu'), $('levels')], onChange(next) { controls = next; } });
 
 /** The learner's buddy comes from the saved profile; the rival is the next buddy after it (ADR 0001). */
 function setBuddy() {
@@ -114,6 +120,7 @@ function syncTouch() {
   touch.setVisible(phase === 'run' || phase === 'goal');
   $('how').dataset.device = touchDevice ? 'touch' : 'keys';
   $('how').toggleAttribute('data-pad', padCount() > 0);
+  buttons.paint();
 }
 addEventListener('gamepadconnected', syncTouch);
 addEventListener('gamepaddisconnected', syncTouch);
@@ -125,6 +132,8 @@ function resetInput() {
   padWas.length = 0;
 }
 function setPhase(next) {
+  // Close the Buttons card first, so it puts the menus back before this phase sets them.
+  if (!['menu', 'pause'].includes(next) && buttons.panel.isOpen) buttons.panel.close();
   phase = next;
   resetInput();
   const live = phase === 'run' || phase === 'goal';
@@ -140,6 +149,7 @@ function setPhase(next) {
   $('pause').disabled = phase !== 'run' && phase !== 'count';
   $('count').hidden = phase !== 'count';
   $('quit').hidden = phase !== 'pause';
+  $('buttons').hidden = phase !== 'menu' && phase !== 'pause';
   document.documentElement.style.touchAction = document.body.style.touchAction = live ? 'none' : 'auto';
   syncTouch();
   levelButtons();
@@ -249,7 +259,7 @@ function pause(fromRoom = false) {
 }
 $('pause').onclick = () => pause();
 $('quit').onclick = () => {
-  if (friendMatch) { friend.leave(); friendKind = 'bear'; }
+  if (friendMatch) { friend.leave(); friendKind = 'bear'; friendVersion = 0; }
   home();
 };
 function toggleBallCam() {
@@ -317,12 +327,8 @@ function matchOver() {
   $('play').focus();
 }
 
-// Keyboard: WASD or the arrows drive, Space jumps (again in the air to flip), F or L flips,
+// Keyboard (controls.mjs): WASD or the arrows drive, Space jumps (again in the air to flip), F or L flips,
 // Shift or K boosts, C swaps the camera, P or Esc pauses.
-const KEYS = {
-  gas: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  jump: ['Space', 'KeyJ'], flip: ['KeyF', 'KeyL'], boost: ['ShiftLeft', 'ShiftRight', 'KeyK'],
-};
 const ALL = new Set(Object.values(KEYS).flat());
 const keys = new Set();
 const pressed = { jump: false, flip: false };
@@ -343,8 +349,9 @@ addEventListener('keyup', event => keys.delete(event.code));
 addEventListener('blur', resetInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
 
-// Controllers: left stick steers, RT drives (or push the stick up), LT backs up, A jumps
-// (again in the air to flip), X flips, B or RB boosts, Y swaps the camera, Start pauses.
+// Controllers: the left stick steers (push it up to drive), Start pauses, and the buttons follow
+// this device's map (controls.mjs; a child can change it in Buttons): gas, back up, jump (again in
+// the air to flip), flip, boost, and the ball camera.
 const padWas = [];
 function readPads() {
   let pads = [];
@@ -352,16 +359,17 @@ function readPads() {
   return pads.map((raw, i) => {
     const pad = readPad(raw);
     const was = padWas[i] || {};
-    const now = { jump: pad.a > .5, flip: pad.x > .5, cam: pad.y > .5, start: pad.start > .5 };
+    const map = controls.pad;
+    const now = { jump: padDown(pad, map.jump), flip: padDown(pad, map.flip), cam: padDown(pad, map.cam), start: pad.start > .5 };
     padWas[i] = now;
     const edge = b => now[b] && !was[b];
     const stickX = Math.abs(pad.lx) > .2 ? pad.lx : (pad.right > .5) - (pad.left > .5);
     const stickY = Math.abs(pad.ly) > .45 ? -pad.ly : (pad.up > .5) - (pad.down > .5);
-    const triggers = pad.rt - pad.lt;
+    const triggers = padValue(pad, map.gas) - padValue(pad, map.back);
     return {
       throttle: Math.abs(triggers) > .1 ? triggers : stickY,
       steer: stickX,
-      boost: pad.b > .5 || pad.rb > .5,
+      boost: padDown(pad, map.boost),
       jump: edge('jump'), flip: edge('flip'), cam: edge('cam'), start: edge('start'),
     };
   });
@@ -372,6 +380,7 @@ function readInput(pads) {
     out.throttle = Math.max(-1, Math.min(1, -touch.move.y * 1.5));
     out.steer = Math.max(-1, Math.min(1, touch.move.x * 1.3));
   }
+  if (touch.down('gas')) out.throttle = 1;
   out.boost ||= touch.down('boost');
   out.jump ||= touch.tapped('jump');
   out.flip ||= touch.tapped('flip');
@@ -393,6 +402,8 @@ const SOUNDS = {
   bounce: e => (e.strength > .4 ? 'bump' : null),
   bump: () => 'bump',
   overtime: () => 'bell',
+  demo: () => 'boom',
+  respawn: () => 'pop',
 };
 
 /** What a player sees and hears when something happens in the match (both screens in a friend match). */
@@ -404,6 +415,11 @@ function happened(e) {
   else if (e.type === 'overtime') { shout('OVERTIME', '⏱️', '#ffd43b'); notice('Tie game! The next goal wins.', 2.6); }
   else if (e.type === 'end' && phase === 'run') { setPhase('goal'); wait = 1.6; shout((e.winner ?? match.winner) === 0 ? 'YOU WIN!' : 'TIME!', '🏁'); }
   else if (e.type === 'hit' && e.super && e.who === 0) shout('SUPER KICK!', '⭐', '#ffd43b');
+  // A full-speed boosted crash blows the other car up; it comes back on its own side.
+  else if (e.type === 'demo') {
+    shout(e.who === 0 ? 'KABOOM!' : 'BOOM!', '💥', '#ff8a3d');
+    if (e.who === 0) notice('Your car blew up! It comes back in a moment.', 2);
+  } else if (e.type === 'respawn' && e.who === 0) { snapCamera = true; notice(''); }
 }
 /** The host sends the match to the friend's screen, at most every 45 ms (the room drops faster ones). */
 function publish() {
@@ -496,7 +512,9 @@ function frame(now) {
 }
 
 // Play with a friend, each on their own device, through a room online or on the same Wi-Fi.
-const hello = () => ({ kind: buddyKind(), car: myCar });
+const hello = () => ({ kind: buddyKind(), car: myCar, v: FRIEND_VERSION });
+const OLDER_FRIEND = 'Your friend has an older Boost ball. Ask them to close Little Sprouts and open it again, then join again.';
+const sameGame = () => friendVersion === FRIEND_VERSION;
 function paintRoom() {
   const players = room.players || [];
   const host = !!room.host;
@@ -507,6 +525,7 @@ function paintRoom() {
     (!active ? 'Start a room, or type a room code to join.' :
       !room.connected ? 'Connecting to the room…' :
       !ready ? 'Waiting for your friend…' :
+      !sameGame() ? OLDER_FRIEND :
       host ? 'Your friend is here! Start the match when you are ready.' : 'Connected! Waiting for your friend to start.');
   $('friend-roster').textContent = room.connected
     ? players.map(p => p.id === room.id ? 'You' : 'Friend').join(' · ') : '';
@@ -590,11 +609,14 @@ const friend = makeBallFriends({
     if (!data) return;
     if (data.t === 'hi' && BUDDIES.includes(data.kind)) {
       friendKind = data.kind;
+      friendVersion = data.v === FRIEND_VERSION ? FRIEND_VERSION : 0;
+      if (phase === 'friends') paintRoom();
       friendCar = carId(data.car) || friendCar;
       if (!friendMatch) setBuddy();
     } else if (data.t === 'start' && !room.host) {
       const settings = readBallStart(data);
-      if (settings && room.players?.length === 2 && ['friends', 'win'].includes(phase)) startFriendRun(settings, false);
+      if (!sameGame()) $('friend-status').textContent = OLDER_FRIEND;
+      else if (settings && room.players?.length === 2 && ['friends', 'win'].includes(phase)) startFriendRun(settings, false);
     } else if (data.t === 'input' && room.host && friendMatch) {
       const input = readBallInput(data);
       // A press waits for the host's next step even if newer pedals arrive first.
@@ -632,11 +654,12 @@ $('friend-join').onclick = () => {
 };
 $('friend-start').onclick = () => {
   if (!room.host || room.players?.length !== 2) return;
+  if (!sameGame()) { $('friend-status').textContent = OLDER_FRIEND; return; }
   const settings = { mode, seed: (Math.random() * 0x100000000) >>> 0, cars: [myCar, friendCar] };
   friend.send('start', settings);
   startFriendRun(settings, true);
 };
-$('friend-back').onclick = () => { friend.leave(); friendKind = 'bear'; home(); };
+$('friend-back').onclick = () => { friend.leave(); friendKind = 'bear'; friendVersion = 0; home(); };
 $('friend-copy').onclick = async () => {
   try {
     await navigator.clipboard.writeText($('friend-invite').href);
@@ -653,7 +676,7 @@ $('cars').hidden = true;
 if (new URLSearchParams(location.search).has('debug')) window.__carBall = { match: () => match, phase: () => phase, room: () => room };
 if (!quiz.live) {
   document.documentElement.setAttribute('data-pad-standalone', '');
-  void import('../../lib/pad.js?v=offline4');
+  void import('../../lib/pad.js?v=offline5');
 }
 quiz.ready().then(ready => {
   learning = ready;

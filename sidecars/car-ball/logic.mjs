@@ -65,6 +65,12 @@ export const CAR = Object.freeze({
 /** A goal's blast: cars near the ball fly farthest, but everyone on the field gets pushed. */
 export const BLAST = Object.freeze({ reach: 46, push: 30, lift: 11, tumble: 1.1 });
 
+/**
+ * A demolition: a car boosting at nearly full speed that rams the other car head on blows it up
+ * (a cartoon boom). The other car is gone for a moment, then comes back on its own side.
+ */
+export const DEMO = Object.freeze({ speed: 0.85, approach: 12, respawn: 2.2, spawnZ: 24 });
+
 /** A right answer in learning play: the next touch on the ball is a super kick. */
 export const SUPER = Object.freeze({ power: 1.8, extra: 9 });
 
@@ -111,7 +117,7 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 function makeCar(team, vehicle) {
   return {
     team, ...vehicleStats(vehicle), x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, ground: true, boosting: false,
-    touch: 0, stuck: 0, air: 0, dodge: false, flip: 0, flipF: 0, flipR: 0, tumble: 0, tumbleTime: 0, super: false,
+    touch: 0, stuck: 0, air: 0, dodge: false, flip: 0, flipF: 0, flipR: 0, tumble: 0, tumbleTime: 0, super: false, demo: 0,
   };
 }
 
@@ -141,7 +147,7 @@ export function kickoff(match, spot = Math.floor(match.rand() * KICKOFF_SPOTS.le
   const [x, z] = KICKOFF_SPOTS[spot % KICKOFF_SPOTS.length];
   match.cars.forEach((car, i) => {
     const s = i === 0 ? 1 : -1;
-    Object.assign(car, { x: x * s, y: 0, z: z * s, vx: 0, vy: 0, vz: 0, ground: true, boosting: false, touch: 0, stuck: 0, air: 0, dodge: false, flip: 0, tumble: 0 });
+    Object.assign(car, { x: x * s, y: 0, z: z * s, vx: 0, vy: 0, vz: 0, ground: true, boosting: false, touch: 0, stuck: 0, air: 0, dodge: false, flip: 0, tumble: 0, demo: 0 });
     car.yaw = Math.atan2(-car.x, -car.z); // face the ball
   });
   Object.assign(match.ball, { x: 0, y: BALL.r, z: 0, vx: 0, vy: 0, vz: 0 });
@@ -311,12 +317,51 @@ function wallCar(car) {
   return hit;
 }
 
-function carsBump(a, b, events) {
+/** How hard `car` is ramming along (nx, nz) right now, if it counts as a demolition hit. */
+export function ramSpeed(car, nx, nz) {
+  if (!car.boosting || car.demo > 0 || car.tumble > 0) return 0;
+  const speed = Math.hypot(car.vx, car.vz);
+  if (speed < CAR.boostMax * car.speedK * DEMO.speed) return 0;
+  const approach = car.vx * nx + car.vz * nz;
+  return approach >= DEMO.approach ? approach : 0;
+}
+
+/** Blow up car `who` (rammed by car `by`): a boom where it was, then it waits to come back. */
+export function demolish(match, who, by, events = []) {
+  const car = match.cars[who];
+  events.push({ type: 'demo', who, by, x: car.x, y: car.y + CAR.lift + CAR.hy, z: car.z });
+  Object.assign(car, { demo: DEMO.respawn, vx: 0, vy: 0, vz: 0, boosting: false, flip: 0, tumble: 0, dodge: false });
+  return events;
+}
+
+/** Back on its own side, facing the field, after a demolition. */
+export function respawn(match, who, events = []) {
+  const car = match.cars[who];
+  const side = car.team === 0 ? -1 : 1;
+  Object.assign(car, {
+    x: 0, y: 0, z: side * DEMO.spawnZ, yaw: car.team === 0 ? 0 : Math.PI, vx: 0, vy: 0, vz: 0,
+    ground: true, boosting: false, touch: 0, stuck: 0, air: 0, dodge: false, flip: 0, tumble: 0, demo: 0,
+  });
+  events.push({ type: 'respawn', who });
+  return events;
+}
+
+function carsBump(a, b, events, match) {
+  if (a.demo > 0 || b.demo > 0) return;
   const dx = b.x - a.x, dz = b.z - a.z;
   if (Math.abs(a.y - b.y) > CAR.hy * 2) return;
   const d = Math.hypot(dx, dz), min = CAR.radius * 2;
   if (d >= min || d === 0) return;
   const nx = dx / d, nz = dz / d, push = (min - d) / 2;
+  // Full speed with boost straight into the other car: it blows up. If both ram, the faster one wins.
+  if (match) {
+    const ramA = ramSpeed(a, nx, nz), ramB = ramSpeed(b, -nx, -nz);
+    if (ramA || ramB) {
+      const [who, by] = ramA >= ramB ? [1, 0] : [0, 1];
+      demolish(match, who, by, events);
+      return;
+    }
+  }
   a.x -= nx * push; a.z -= nz * push;
   b.x += nx * push; b.z += nz * push;
   const rel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
@@ -494,14 +539,20 @@ export function step(match, dt, inputs = []) {
   if (match.state === 'over' || match.state === 'kickoff') return events;
   match.time += dt;
   match.cars.forEach((car, i) => {
+    // A blown-up car sits out for a moment, then comes back on its own side.
+    if (car.demo > 0) {
+      car.demo = Math.max(0, car.demo - dt);
+      if (car.demo === 0) respawn(match, i, events);
+      return;
+    }
     car.touch -= dt;
     drive(car, inputs[i], dt, events, i);
     const wall = wallCar(car);
     if (wall > 9) events.push({ type: 'bump', x: car.x, z: car.z, strength: Math.min(1, wall / 25) });
   });
-  carsBump(match.cars[0], match.cars[1], events);
+  carsBump(match.cars[0], match.cars[1], events, match);
   moveBall(match, dt, events);
-  match.cars.forEach((car, i) => hitBall(match, car, i, events));
+  match.cars.forEach((car, i) => { if (!(car.demo > 0)) hitBall(match, car, i, events); });
 
   if (match.state === 'play') {
     const side = goalSide(match.ball);
@@ -534,6 +585,7 @@ export function step(match, dt, inputs = []) {
 export function blast(match, events = []) {
   const b = match.ball;
   for (const car of match.cars) {
+    if (car.demo > 0) continue;
     let dx = car.x - b.x, dz = car.z - b.z;
     const d = Math.hypot(dx, dz);
     if (d < 0.1) { dx = 0; dz = -Math.sign(b.z) || -1; } else { dx /= d; dz /= d; }
