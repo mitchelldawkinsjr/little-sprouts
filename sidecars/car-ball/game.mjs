@@ -53,6 +53,8 @@ const touch = attachTouchControls({
   tint: '#5aa8ff',
   hints: { move: 'Drive' },
   buttons: CONTROLS.actions.filter(a => a.touch).map(a => a.touch),
+  // The gas pedal sits beside Boost: a thumb between them presses both.
+  chords: CONTROLS.chords,
   layout: controls.touch,
   ignore: '#menu, #levels, #hud, #count, #sprouts-quiz, .sprouts-controls, .sprouts-touch-edit',
   onFirstTouch() { touchDevice = true; syncTouch(); },
@@ -377,6 +379,7 @@ function readInput(pads) {
     out.throttle = Math.max(-1, Math.min(1, -touch.move.y * 1.5));
     out.steer = Math.max(-1, Math.min(1, touch.move.x * 1.3));
   }
+  if (touch.down('gas')) out.throttle = 1;
   out.boost ||= touch.down('boost');
   out.jump ||= touch.tapped('jump');
   out.flip ||= touch.tapped('flip');

@@ -11,11 +11,13 @@ export const CONTROLS = Object.freeze({
   game: 'car-ball',
   title: 'Boost ball',
   actions: [
-    { id: 'gas', name: 'Gas', icon: '🟢', pad: ['rt'], hold: true },
+    // Gas has a screen pedal next to Boost: a thumb between the two presses both.
+    { id: 'gas', name: 'Gas', icon: '⛽', pad: ['rt'], hold: true, touch: { id: 'gas', label: '⛽', slot: 3, radius: 34 } },
     { id: 'back', name: 'Back up', icon: '↩️', pad: ['lt'], hold: true },
     { id: 'jump', name: 'Jump', icon: '⬆️', pad: ['a'], touch: { id: 'jump', label: '⬆️', slot: 0, radius: 38 } },
     { id: 'boost', name: 'Boost', icon: '🔥', pad: ['b', 'rb'], hold: true, touch: { id: 'boost', label: '🔥', slot: 1, radius: 34 } },
     { id: 'flip', name: 'Flip', icon: '🔄', pad: ['x'], touch: { id: 'flip', label: '🔄', slot: 2, radius: 34 } },
     { id: 'cam', name: 'Ball cam', icon: '⚽', pad: ['y'] },
   ],
+  chords: [['gas', 'boost']],
 });

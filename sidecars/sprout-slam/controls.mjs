@@ -18,8 +18,8 @@ export const CONTROLS = Object.freeze({
   title: 'Sprout slam',
   actions: [
     { id: 'jump', name: 'Jump', icon: '⬆️', pad: ['a'], touch: { id: 'jump', label: '⬆️', slot: 0, radius: 36 } },
-    { id: 'shoot', name: 'Shoot', icon: '🏀', pad: ['x', 'b'], hold: true, touch: { id: 'shoot', label: '🏀', slot: 2, radius: 40 } },
-    { id: 'super', name: 'Super slam', icon: '⭐', pad: ['rb', 'y'], touch: { id: 'super', label: '⭐', slot: 1, radius: 30 } },
-    { id: 'turbo', name: 'Turbo', icon: '💨', pad: ['lb', 'lt', 'rt'], hold: true, touch: { id: 'turbo', label: '💨', slot: 3, radius: 32 } },
+    { id: 'shoot', name: 'Shoot', icon: '🏀', pad: ['x'], hold: true, touch: { id: 'shoot', label: '🏀', slot: 2, radius: 40 } },
+    { id: 'super', name: 'Super slam', icon: '⭐', pad: ['y'], touch: { id: 'super', label: '⭐', slot: 1, radius: 30 } },
+    { id: 'turbo', name: 'Turbo', icon: '💨', pad: ['b', 'rb', 'rt'], hold: true, touch: { id: 'turbo', label: '💨', slot: 3, radius: 32 } },
   ],
 });

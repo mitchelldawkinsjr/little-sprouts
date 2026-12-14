@@ -23,9 +23,9 @@ export const CONTROLS = Object.freeze({
   actions: [
     { id: 'jump', name: 'Jump', icon: '⬆️', pad: ['a'], touch: { id: 'jump', label: '⬆️', slot: 0, radius: 36 } },
     { id: 'hit', name: 'Bop', icon: '💥', pad: ['x'], touch: { id: 'hit', label: '💥', slot: 2, radius: 36 } },
-    { id: 'special', name: 'Super move', icon: '⭐', pad: ['rb', 'rt'], touch: { id: 'special', label: '⭐', slot: 1, radius: 32 } },
-    { id: 'dodge', name: 'Dodge', icon: '💨', pad: ['lb'], touch: { id: 'dodge', label: '💨', slot: 3, radius: 30 } },
+    { id: 'special', name: 'Super move', icon: '⭐', pad: ['y'], touch: { id: 'special', label: '⭐', slot: 1, radius: 32 } },
+    { id: 'dodge', name: 'Dodge', icon: '💨', pad: ['b', 'rb', 'rt'], touch: { id: 'dodge', label: '💨', slot: 3, radius: 30 } },
     // Guard sits left of the bop button, held down to keep the leaf shield up.
-    { id: 'guard', name: 'Shield', icon: '🛡️', pad: ['lt'], hold: true, touch: { id: 'guard', label: '🛡️', radius: 30, spot: 'guard' } },
+    { id: 'guard', name: 'Shield', icon: '🛡️', pad: ['lb', 'lt'], hold: true, touch: { id: 'guard', label: '🛡️', radius: 30, spot: 'guard' } },
   ],
 });
