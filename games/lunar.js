@@ -15,7 +15,18 @@
  *   game.destroy()
  *
  * `motion` is 'still', 'sway' (the hoop drifts), or 'trick' (drift plus a rock).
- * `onSwish` and `onBrick` receive { score, shots, streak }.
+ * `onSwish` and `onBrick` receive { score, shots, streak, spot, clean, bank }.
+ *
+ * Shootout options (all optional; leave them out for the classic court):
+ *   spot: 0.32,           where the ball sits, as a fraction of the court width
+ *   nextSpot(prev) {},    a new spot for the ball after every shot
+ *   fast: true,           the next ball is ready as soon as a shot is decided
+ *   farLine: 0.24,        draw a far-shot mark on the ground at this fraction
+ *   onReady() {},         the ball is back home and can be shot
+ *   game.setHud([{ label, value, hot }]) replaces the Score/Shots/Streak cells
+ *   game.setGolden(on)    paints the next ball gold
+ *   game.lock({ soft: true }) stops new shots but lets a ball in the air finish
+ *   game.busy             a ball is being aimed, is in the air, or is on its way back
  * Pass `stats: { score, shots, streak }` to keep those numbers across a remount.
  * Edit `rules` for feel (ball size, pull, bounce). Edit `bodies` for worlds.
  * A host can pass `bodies` / `locked` and gate shots with unlock().
@@ -59,6 +70,7 @@ const CSS = `
 .lj-hud b{font:800 32px/1 Outfit,Inter,sans-serif;font-variant-numeric:tabular-nums;color:#fff}
 .lj-hud span.hot{color:#ffb14a}
 .lj-hud span.hot b{color:#ffb14a}
+@media (max-width:420px){.lj-hud{gap:4px;padding:6px 8px}.lj-hud span{min-width:54px;font-size:10px}.lj-hud b{font-size:24px}}
 .lj-bar,.lj-panel{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .lj-panel{position:absolute;top:8px;right:8px;width:min(168px,42%);padding:8px;border-radius:14px;background:#080c16c7;border:1px solid #7ed7ef44}
 .lj-learn{position:absolute;top:8px;left:8px;width:min(240px,46%);padding:8px 10px;border-radius:14px;background:#080c16c7;border:1px solid #7ed7ef33;font-size:12px;line-height:1.35}
@@ -91,6 +103,10 @@ function hex(h) {
 function rgba(h, a) {
   const c = hex(h);
   return `rgba(${c.r},${c.g},${c.b},${a})`;
+}
+function spotOf(x) {
+  const n = Number(x);
+  return Number.isFinite(n) && n > 0 ? Math.min(0.5, Math.max(0.04, n)) : 0.32;
 }
 function mix(a, b, t) {
   const A = hex(a), B = hex(b);
@@ -155,9 +171,14 @@ export function mountLunar(root, opt = {}) {
     hoop: { x: 0, y: 0, rimW: 78, backboard: 90 },
     hoopBaseX: 0, motion: opt.motion === 'trick' || opt.motion === 'sway' ? opt.motion : 'still',
     reduced: !!opt.reduced, clock: 0, hold: false, audio: null,
-    rock: { x: 0, y: 0, r: 16, on: false }
+    rock: { x: 0, y: 0, r: 16, on: false },
+    spot: spotOf(opt.spot), fired: false, touch: { rim: false, board: false },
+    golden: false, customHud: false, farLine: Number(opt.farLine) || 0
   };
-  const shotInfo = () => ({ score: state.score, shots: state.shots, streak: state.streak });
+  const shotInfo = () => ({
+    score: state.score, shots: state.shots, streak: state.streak,
+    spot: state.spot, clean: !state.touch.rim && !state.touch.board, bank: state.touch.board
+  });
   const tone = (freq, dur) => {
     if (opt.sound === false) return;
     try {
@@ -194,6 +215,7 @@ export function mountLunar(root, opt = {}) {
   }
 
   function paintStats() {
+    if (state.customHud) return;
     const set = (sel, val) => { const el = q(sel); if (el) el.textContent = val; };
     set('[data-score]', state.score);
     set('[data-shots]', state.shots);
@@ -250,7 +272,7 @@ export function mountLunar(root, opt = {}) {
 
   function layout() {
     const floor = state.h * 0.82;
-    state.ball.homeX = state.w * 0.32;
+    state.ball.homeX = state.w * state.spot;
     state.ball.homeY = floor - R.ballR - 2;
     state.hoopBaseX = state.w * 0.68;
     state.hoop.y = state.h * 0.46;
@@ -306,6 +328,12 @@ export function mountLunar(root, opt = {}) {
   function resetBall() {
     clearTimeout(resetTimer);
     resetTimer = 0;
+    if (state.fired && opt.nextSpot) {
+      try { state.spot = spotOf(opt.nextSpot(state.spot)); } catch { /* keep the old spot */ }
+      state.ball.homeX = state.w * state.spot;
+    }
+    const wasFired = state.fired;
+    state.fired = false;
     state.resetArmed = false;
     state.flying = false;
     state.aiming = false;
@@ -320,6 +348,7 @@ export function mountLunar(root, opt = {}) {
     canvas.classList.remove('aim');
     const hint = q('[data-hint]');
     if (hint) hint.textContent = state.locked ? (opt.lockedHint || 'Answer first') : 'Pull back · release to shoot';
+    if (wasFired) hook('onReady', shotInfo());
   }
 
   function pos(e) {
@@ -363,8 +392,11 @@ export function mountLunar(root, opt = {}) {
     if (power < 14) { resetBall(); return; }
     const pwr = shotPower();
     state.flying = true;
+    state.fired = true;
     state.scored = false;
     state.passed = false;
+    state.touch.rim = false;
+    state.touch.board = false;
     state.shots += 1;
     paintStats();
     state.ball.x = state.ball.homeX;
@@ -382,7 +414,7 @@ export function mountLunar(root, opt = {}) {
     const dy = b.y - cy;
     const dist = Math.hypot(dx, dy) || 1;
     const min = b.r + r;
-    if (dist >= min) return;
+    if (dist >= min) return false;
     const nx = dx / dist;
     const ny = dy / dist;
     b.x += nx * (min - dist);
@@ -392,6 +424,7 @@ export function mountLunar(root, opt = {}) {
       b.vx -= (1 + R.restitution) * vn * nx;
       b.vy -= (1 + R.restitution) * vn * ny;
     }
+    return true;
   }
 
   function step(dt) {
@@ -419,12 +452,13 @@ export function mountLunar(root, opt = {}) {
     if (b.x + b.r > boardX && b.x < boardX + 8 && b.y > top && b.y < bot && b.vx > 0) {
       b.x = boardX - b.r;
       b.vx *= -0.55;
+      state.touch.board = true;
     }
     const rimY = state.hoop.y;
     const left = state.hoop.x - state.hoop.rimW / 2;
     const right = state.hoop.x + state.hoop.rimW / 2;
-    hit(left, rimY, 3);
-    hit(right, rimY, 3);
+    if (hit(left, rimY, 3)) state.touch.rim = true;
+    if (hit(right, rimY, 3)) state.touch.rim = true;
     if (state.rock.on) hit(state.rock.x, state.rock.y, state.rock.r);
     const inside = b.x > left + 2 && b.x < right - 2;
     if (!state.scored && inside && b.vy > -0.5 && b.y > rimY - 20 && b.y < rimY + 36) {
@@ -434,7 +468,7 @@ export function mountLunar(root, opt = {}) {
         state.score += 2;
         state.streak += 1;
         paintStats();
-        toast(state.streak >= 3 ? 'On fire' : 'Swish');
+        toast(opt.fast && !state.touch.rim && !state.touch.board ? 'Swish' : state.streak >= 3 ? 'On fire' : opt.fast ? 'Score' : 'Swish');
         tone(state.streak >= 3 ? 880 : 660, 0.12);
         state.netPhase = 1;
         b.x = state.hoop.x;
@@ -446,7 +480,9 @@ export function mountLunar(root, opt = {}) {
     }
     const slow = Math.hypot(b.vx, b.vy) < 0.35 && Math.abs(b.y - floorY) < 1.5;
     const out = b.x < -80 || b.x > state.w + 80 || b.y > state.h + 80;
-    if ((slow || out) && !state.resetArmed) {
+    // Shootout: a make is decided once the ball drops through, a miss once it lands.
+    const quick = opt.fast && ((state.scored && b.y > rimY + 50) || (!state.scored && b.y >= floorY - 0.5 && b.x > state.ball.homeX + 40));
+    if ((slow || out || quick) && !state.resetArmed) {
       state.resetArmed = true;
       state.flying = false;
       const missed = !state.scored;
@@ -458,7 +494,7 @@ export function mountLunar(root, opt = {}) {
         if (dead) return;
         resetBall();
         if (missed) hook('onBrick', shotInfo());
-      }, out ? 220 : 500);
+      }, quick ? (state.scored ? 160 : 320) : out ? 220 : 500);
     }
     if (state.netPhase > 0) state.netPhase *= 0.94;
   }
@@ -629,6 +665,23 @@ export function mountLunar(root, opt = {}) {
       ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, 6.28);
       ctx.fill();
     }
+    if (state.farLine) {
+      // The far-shot mark: shots from left of it are worth more.
+      const lx = state.w * state.farLine;
+      ctx.strokeStyle = '#ffb14a99';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 7]);
+      ctx.beginPath();
+      ctx.moveTo(lx, floor + 2);
+      ctx.lineTo(lx, floor - 26);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ffb14a';
+      ctx.font = '800 15px Outfit, Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('3', lx, floor - 32);
+      ctx.textAlign = 'start';
+    }
     const h = state.hoop;
     ctx.strokeStyle = '#8a93a8';
     ctx.lineWidth = 6;
@@ -710,9 +763,10 @@ export function mountLunar(root, opt = {}) {
     ctx.translate(b.x, b.y);
     ctx.rotate(b.spin * 0.05);
     const ball = ctx.createRadialGradient(-5, -6, 3, 0, 0, b.r);
-    ball.addColorStop(0, '#ff9f43');
-    ball.addColorStop(0.6, '#e85d04');
-    ball.addColorStop(1, '#9a3412');
+    const gold = state.golden && !state.scored;
+    ball.addColorStop(0, gold ? '#fff3b0' : '#ff9f43');
+    ball.addColorStop(0.6, gold ? '#f5c518' : '#e85d04');
+    ball.addColorStop(1, gold ? '#a8740a' : '#9a3412');
     ctx.fillStyle = ball;
     ctx.beginPath();
     ctx.arc(0, 0, b.r, 0, 6.28);
@@ -793,7 +847,12 @@ export function mountLunar(root, opt = {}) {
       try { state.audio?.close(); } catch { /* already closed */ }
       root.replaceChildren();
     },
-    lock() { state.locked = true; resetBall(); },
+    lock(how) {
+      state.locked = true;
+      // A soft lock lets a ball already in the air finish (a shot let go before the buzzer).
+      if (how?.soft && (state.flying || state.resetArmed)) return;
+      resetBall();
+    },
     unlock() {
       state.locked = false;
       const hint = q('[data-hint]');
@@ -804,6 +863,15 @@ export function mountLunar(root, opt = {}) {
     reset: resetBall,
     setAim(on) { state.aim = !!on; const box = q('[data-aim]'); if (box) box.checked = state.aim; },
     setGravity(g, bodyId) { setGravity(g, bodyId); },
-    get locked() { return state.locked; }
+    get locked() { return state.locked; },
+    get busy() { return state.aiming || state.flying || state.resetArmed; },
+    setGolden(on) { state.golden = !!on; },
+    setHud(cells) {
+      const hud = q('.lj-hud');
+      if (!hud || !Array.isArray(cells)) return;
+      state.customHud = true;
+      const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      hud.innerHTML = cells.map(c => `<span class="${c.hot ? 'hot' : ''}">${esc(c.label)} <b>${esc(c.value)}</b></span>`).join('');
+    }
   };
 }

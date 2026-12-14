@@ -83,6 +83,7 @@ export function registerRound(rt) {
     rallyPrefs,
     arcadeQuestion,
     askMaze,
+    fillPlayQuestion,
     finishRun,
     wordHidden,
     foundLine,
@@ -434,7 +435,29 @@ export function registerRound(rt) {
       g.subject = rt.playSubject(g.index);
       g.world = ['moon', 'mars', 'earth'][l - 1];
       g.place = ['the Moon', 'Mars', 'Earth'][l - 1];
-      if (g.freePlay) {
+      // "Shoot again" on the shootout result goes straight to a new round, past the start card.
+      if (rt.moonNext && !g.shootout && !g.classic) g.shootout = rt.moonNext;
+      rt.moonNext = '';
+      if (!g.shootout && !g.classic) {
+        // The start card: the 2-minute shootout, practice, or the classic answer-then-shoot round.
+        g.phase = 'ready';
+        g.subject = null;
+        g.math = null;
+        g.target = '';
+        g.prompt = 'Moon shot. How do you want to play?';
+        g.options = [];
+        g.show = '';
+        g.render = x => esc(String(x));
+      } else if (g.shootout) {
+        g.phase = 'play';
+        g.subject = null;
+        g.math = null;
+        g.target = '';
+        g.prompt = g.shootout === 'timed' ? 'Score all you can in 2 minutes.' : 'Practice your shots. No clock.';
+        g.options = [];
+        g.show = '';
+        g.render = x => esc(String(x));
+      } else if (g.freePlay) {
         g.math = null;
         g.target = '';
         g.prompt = `Shoot on ${g.place}.`;
@@ -954,7 +977,7 @@ export function registerRound(rt) {
   }
   function fillPlayQuestion(g, l) {
     const count = [3, 4, 5][(l || 1) - 1] || 3;
-    g.subject = rt.playSubject(g.mode === 'maze' ? (g.asked || 0) : g.index);
+    g.subject = rt.playSubject(g.mode === 'maze' || g.shootout ? (g.asked || 0) : g.index);
     g.shown = false;
     if (g.subject === 'words') {
       const words = rt.wordList();
@@ -1661,6 +1684,13 @@ export function registerRound(rt) {
   function answer(ok, b) {
     const g = rt.game;
     if (!g || g.done || g.flightOver) return;
+    // Moon shot shootout: only its bonus-ball and streak-saver questions take an answer.
+    if (g.mode === 'lunar' && g.shootout) {
+      if (!g.asking) return;
+      rt.cue(ok ? 'right' : 'wrong');
+      rt.answerMoonShootout(ok, b);
+      return;
+    }
     rt.cue(ok ? 'right' : 'wrong');
     if (g.mode === 'rocket') { rt.resolveRocket(ok, b); return; }
     if (g.mode === 'maze' && g.asking) {
