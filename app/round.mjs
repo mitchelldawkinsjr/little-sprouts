@@ -64,7 +64,7 @@ import { stopCrayon } from '../games/crayon.js?v=crayon-more-sfx1';
 import { stopMarble } from '../games/marble.js?v=gear2-sfx1';
 import { stopBridge } from '../games/bridge.js?v=gear2-sfx1';
 import { stopMaze } from '../games/maze.js?v=gear2-sfx1';
-import { lessonResult, postSidecar, sidecarGame, stopSidecar } from '../lib/sidecar.js?v=power9-slam2-keys1';
+import { lessonResult, postSidecar, sidecarGame, stopSidecar } from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1';
 import { $, esc } from './runtime.mjs?v=lean-r2';
 import { ARCADE } from './arcade-modes.mjs?v=aviator1';
 
@@ -209,7 +209,11 @@ export function registerRound(rt) {
     g.done = !flightMiss;
     if (!ok) g.missed = true;
     else if (!g.missed) g.firstCorrect++;
-    const line = g.mode === 'paint'
+    // A game that names its reward ("Yes! Bubble!") is cheered with its own line, once.
+    const named = ok && g.cheer ? g.cheer : '';
+    if (ok) g.cheer = '';
+    const line = named ? named
+      : g.mode === 'paint'
       ? (ok ? `Yes. ${g.target} was right.` : `Not yet. ${g.target} was right.`)
       : g.mode === 'flight'
       ? (ok ? (g.rallyKind === 'spell' ? `You spelled ${g.target}.` : 'Yes! Through the gate.') : 'Not yet. The glider turns back.')
@@ -241,6 +245,17 @@ export function registerRound(rt) {
             ? (ok ? 'Yes! The cabin stays cozy.' : 'Not yet. Pick another one.')
           : g.mode === 'paint-rivals'
             ? (ok ? 'Yes! Power-up!' : 'Not yet. Keep going!')
+          // Today's arcade games name the reward themselves; these are the lines if a page does not.
+          : g.mode === 'garden-brawl' || g.mode === 'garden-tag'
+            ? (ok ? 'Yes! Power-up!' : 'Not yet. Pick another one.')
+          : g.mode === 'sprout-slam'
+            ? (ok ? 'Yes! Super slam ready!' : 'Not yet. Pick another one.')
+          : g.mode === 'car-ball'
+            ? (ok ? 'Yes! Super kick!' : 'Not yet. Pick another one.')
+          : g.mode === 'sprout-bowl'
+            ? (ok ? 'Yes! Golden ball!' : 'Not yet. Pick another one.')
+          : g.mode === 'canyon-pods'
+            ? (ok ? 'Yes! Boost and shield!' : 'Not yet. Pick another one.')
           : g.mode === 'inkwave'
             ? (ok ? 'Yes! Super ink!' : 'Not yet. Pick another one.')
           : g.mode === 'fishing'

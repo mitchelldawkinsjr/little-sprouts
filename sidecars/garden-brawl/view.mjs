@@ -1,7 +1,7 @@
 // Garden brawl drawing: a 2D canvas, side view. The camera zooms to keep both buddies in sight.
 // Nothing here changes the brawl; game.mjs passes the run in each frame.
 import { drawBuddy } from '../../lib/buddy2d.mjs?v=gear2';
-import { BLAST, GUARD_MAX, MOVES, POWERS, SHOT, TALL, WHIRL_R, hitBox, isOut, scaleOf } from './logic.mjs?v=2';
+import { BLAST, GUARD_MAX, MOVES, POWERS, SHOT, TALL, WHIRL_R, hitBox, isOut, scaleOf } from './logic.mjs?v=3';
 
 export const COLORS = ['#2f7d3a', '#c2410c'];
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",system-ui,sans-serif';

@@ -209,7 +209,7 @@ async function gift(e) {
   sfx('pop');
   // Every power-up is behind a right answer. Only the learner's own questions count toward stars.
   setPhase('question');
-  await quiz.ask({ title: (two ? names[e.who] + ' · ' : '') + power.icon + ' ' + power.name, note: 'Answer right to open the gift.' });
+  await quiz.ask({ title: (two ? names[e.who] + ' · ' : '') + power.icon + ' ' + power.name, note: 'Answer right to open the gift.', cheer: 'Yes! ' + power.name + '!' });
   if (phase !== 'question') return;
   openGift(run);
   sfx('sparkle');

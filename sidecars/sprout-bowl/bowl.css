@@ -1,0 +1,85 @@
+:root{color-scheme:light;--bg:#2e7a39;--ink:#fff;--sun:#ffc93c;--plum:#4b3fa6;--soil:#5a3a22;--leaf:#8bd15a;--paper:#f5e6c4;--brown:#2d2416;
+  --font:ui-rounded,"SF Pro Rounded","Nunito","Varela Round",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg) radial-gradient(circle at 15% 10%,#ffffff1a 0 120px,transparent 121px),var(--bg);color:var(--ink);font:16px/1.4 var(--font);overflow-x:clip;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:10px 8px 20px}
+h1{font-size:34px;line-height:1.05;margin:2px 0 0;font-weight:800;color:var(--sun);text-shadow:0 3px 0 #1d4a24}
+.sub{margin:0 0 8px;font-weight:600;opacity:.9}
+#game{position:relative;width:100%;border-radius:22px;overflow:hidden;background:#1d4a24;box-shadow:0 10px 0 #1a3f1f,0 14px 30px #0006;border:5px solid var(--paper)}
+#hud{display:grid;grid-template-columns:1fr auto 1fr;gap:6px;padding:8px;background:var(--paper);color:var(--brown)}
+.team{border-radius:14px;padding:2px 10px;display:flex;justify-content:space-between;align-items:center;font-weight:800}
+.team b{font-size:28px;line-height:1.1}
+.team span{font-size:14px}
+#tS{background:var(--sun)}#tB{background:var(--plum);color:#fff}.team.pos{box-shadow:inset 0 0 0 3px var(--brown)}#tB.pos{box-shadow:inset 0 0 0 3px var(--sun)}
+#clock{background:var(--brown);color:#fff;border-radius:14px;padding:2px 14px;font-size:28px;font-weight:800;line-height:1.3;font-variant-numeric:tabular-nums;text-align:center}
+#clock.low{color:#ff7a6b}
+#dd{grid-column:1/-1;text-align:center;font-weight:700;font-size:16px;line-height:1.2}
+#dd .gold{color:#a86b00;white-space:nowrap}
+/* A friend playing the Beetles sees their own team on the left. */
+#hud.flip #tB{grid-column:1;grid-row:1;flex-direction:row-reverse}#hud.flip #clock{grid-column:2;grid-row:1}#hud.flip #tS{grid-column:3;grid-row:1;flex-direction:row-reverse}
+#field{position:relative}
+canvas#cv{display:block;width:100%;touch-action:none;cursor:pointer;-webkit-user-select:none;user-select:none}
+#banner{position:absolute;left:0;right:0;top:42%;text-align:center;pointer-events:none;font-weight:800;font-size:40px;color:#fff;text-shadow:0 4px 0 #0007;opacity:0;transform:scale(.6);transition:.25s}
+#banner.on{opacity:1;transform:scale(1)}
+#banner small{display:block;font-size:18px;font-weight:700}
+#pick{position:absolute;left:0;right:0;bottom:0;padding:10px;background:linear-gradient(transparent,#0009 30%);display:none}
+#pick.on{display:block}
+#pick p{margin:0 0 6px;text-align:center;font-weight:700}
+#cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pc{font:inherit;font-weight:800;font-size:15px;border:0;border-radius:14px;background:var(--paper);color:var(--brown);padding:6px 4px 4px;cursor:pointer;box-shadow:0 4px 0 #b9a77e;min-height:44px;touch-action:manipulation}
+.pc small{display:block;font-size:12px;font-weight:600;line-height:1.2;opacity:.8}.pc canvas{display:block;width:100%;height:auto;border-radius:8px;background:#3c8f45;margin-bottom:2px}
+.pc:active{transform:translateY(3px);box-shadow:0 1px 0 #b9a77e}
+.pc:focus-visible,.btn:focus-visible,.icon-btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#fg{grid-column:1/-1;background:var(--sun)}
+.icon-btn{position:absolute;font:inherit;font-size:13px;font-weight:700;border:0;border-radius:10px;background:#0006;color:#fff;padding:4px 10px;min-height:36px;min-width:44px;cursor:pointer;touch-action:manipulation}
+#mute{right:8px;bottom:8px}
+#pause{right:8px;top:8px;font-size:16px}
+.overlay{position:absolute;inset:0;display:none;padding:14px;background:#0a2410c4;overflow:auto;overscroll-behavior:contain;z-index:5}
+.overlay.on{display:flex}
+.box{margin:auto;background:var(--paper);color:var(--brown);border-radius:20px;padding:18px 18px 16px;max-width:360px;width:100%;text-align:center;box-shadow:0 8px 0 #b9a77e}
+.box h2{margin:0;font-size:32px;line-height:1.05;color:#2e7a39}
+.box p{margin:8px 0}
+.box ol{text-align:left;margin:8px 0 12px;padding-left:22px}
+.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:6px}
+.btn{font:inherit;font-weight:800;font-size:20px;border:0;border-radius:16px;background:var(--sun);color:var(--brown);padding:8px 26px;min-height:48px;cursor:pointer;box-shadow:0 5px 0 #c9921a;touch-action:manipulation}
+.btn.soft{background:#fff;box-shadow:0 5px 0 #b9a77e}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #c9921a}
+.btn:disabled{opacity:.6;cursor:default}
+.note{font-size:14px;opacity:.85;margin-top:10px;text-align:center;max-width:480px}
+
+/* The 1v1 stat card at the end of the game */
+.box.final{max-width:440px;padding:16px 12px 14px}
+.final .score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin:10px 0 6px}
+.final .side{border-radius:16px;padding:6px 4px;font-weight:800;line-height:1.1}
+.final .side b{display:block;font-size:40px;line-height:1}
+.final .side span{font-size:14px}
+.final .you{background:var(--sun);color:var(--brown)}
+.final .them{background:var(--plum);color:#fff}
+.final .side.t-s{background:var(--sun);color:var(--brown)}.final .side.t-b{background:var(--plum);color:#fff}
+.final .vs{font-weight:800;font-size:15px;opacity:.7}
+.stats{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;margin:6px 0 4px}
+.stats td,.stats th{padding:5px 4px;font-size:16px;line-height:1.2}
+.stats td{width:24%;font-weight:700;font-size:18px}
+.stats th{font-weight:700;font-size:14px;opacity:.85}
+.stats tbody tr:nth-child(even) td,.stats tbody tr:nth-child(even) th{background:#ead8ae}
+.stats tbody tr td:first-child{border-radius:10px 0 0 10px}
+.stats tbody tr td:last-child{border-radius:0 10px 10px 0}
+.stats td.best{font-weight:900}
+.stats td.you.best{color:#1f6b2a}
+.stats td.them.best{color:#4b3fa6}
+.stats .sec th{background:none!important;text-align:left;font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;padding-top:10px}
+.stats .hint{display:block;font-size:12px;font-weight:600;opacity:.75}
+.final .mine{margin:6px 0 8px;font-weight:700;font-size:15px;background:#fff6;border-radius:12px;padding:6px 8px}
+@media (max-width:360px){.stats td{font-size:16px}.stats th{font-size:13px}.final .side b{font-size:34px}}
+@media (prefers-reduced-motion:reduce){#banner{transition:none}}
+/* Play with a friend */
+#friend-room .box{text-align:left}
+#friend-room p{margin:4px 0}
+#friend-room .actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;margin:8px 0 0}
+#friend-room .btn{font-size:17px;padding:8px 16px}
+#friend-room label{font-weight:800;align-self:center}
+#friend-code{width:96px;padding:8px;border:2px solid #b9a77e;border-radius:12px;font:inherit;font-weight:800;text-transform:lowercase}
+#friend-code-show{font-size:24px;font-weight:900;letter-spacing:.08em;color:#2e7a39}
+#friend-invite{color:#225d9c;font-weight:800;overflow-wrap:anywhere}
+#friend-status{color:#2e7a39;font-weight:700}
+#friend-roster{font-size:14px}

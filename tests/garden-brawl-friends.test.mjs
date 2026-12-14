@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { GROUP, MAX_GROUP_BYTES, groupCapacity, makeGroupRoom, readGroup } from '../lib/group-room.mjs';
-import { makeRun, nextRound, step } from '../sidecars/garden-brawl/logic.mjs';
+import { STAT_KEYS, brawlStats, makeRun, nextRound, step } from '../sidecars/garden-brawl/logic.mjs';
 import {
-  MAX_EVENTS, mirrorEvent, packBrawlSnapshot, packEvents, readBrawlInput, readBrawlNext, readBrawlOver,
+  MAX_EVENTS, mirrorEvent, mirrorOver, packBrawlSnapshot, packBrawlStats, packEvents, readBrawlInput, readBrawlNext, readBrawlOver,
   readBrawlRound, readBrawlSnapshot, readBrawlStart, readEvents,
 } from '../sidecars/garden-brawl/friends.mjs';
 
@@ -195,7 +196,7 @@ test('Guest controls, starts, rounds, and the final score are checked', () => {
   assert.equal(readBrawlRound({ t: 'round', winner: -1, round: 2 }), null);
   assert.deepEqual(readBrawlNext({ t: 'next', round: 3 }), { round: 3 });
   assert.equal(readBrawlNext({ t: 'next', round: 0 }), null);
-  assert.deepEqual(readBrawlOver({ t: 'over', winner: 0, wins: [2, 1], kos: [5, 4] }), { winner: 0, wins: [2, 1], kos: [5, 4] });
+  assert.deepEqual(readBrawlOver({ t: 'over', winner: 0, wins: [2, 1], kos: [5, 4] }), { winner: 0, wins: [2, 1], kos: [5, 4], stats: null }, 'a host with no stats');
   assert.equal(readBrawlOver({ t: 'over', winner: 0, wins: [3, 1], kos: [5, 4] }), null);
 });
 
@@ -207,4 +208,45 @@ test('The guest sees itself as buddy 0: seats turn round on its screen', () => {
   guest.players.reverse();
   assert.equal(guest.players[0].x, host.players[1].x);
   assert.equal(guest.stage, host.stage, 'the same seed and stage on both screens');
+});
+
+test('The final message carries both stat cards, small and checked, and the guest sees its own first', () => {
+  const run = brawl(400, () => {});
+  assert.ok(run.done);
+  const stats = brawlStats(run);
+  assert.ok(stats.some(s => s.hits > 0 && s.supers > 0));
+  const over = { t: 'over', winner: run.winner, wins: run.wins.slice(), kos: stats.map(s => s.kos), stats: packBrawlStats(stats) };
+  assert.ok(JSON.stringify(over).length < 160, 'the message stays small: ' + JSON.stringify(over).length);
+  const back = readBrawlOver(JSON.parse(wire(over)).data);
+  assert.deepEqual(back.stats, stats, 'the rounds won come back from the message itself');
+  const mine = mirrorOver(back);
+  assert.equal(mine.winner, 1 - run.winner);
+  assert.deepEqual(mine.wins, [run.wins[1], run.wins[0]]);
+  assert.deepEqual(mine.kos, [stats[1].kos, stats[0].kos]);
+  assert.deepEqual(mine.stats, [stats[1], stats[0]], 'the guest is buddy 0 on its own screen');
+  assert.equal(mirrorOver({ winner: 0, wins: [2, 0], kos: [4, 0], stats: null }).stats, null);
+  const packed = packBrawlStats([{ ...stats[0], damage: 1e7, hits: -2, kos: 4.4 }, stats[1]]);
+  assert.equal(packed[0][STAT_KEYS.indexOf('damage')], 9999);
+  assert.equal(packed[0][STAT_KEYS.indexOf('hits')], 0);
+  assert.equal(packed[0][STAT_KEYS.indexOf('kos')], 4);
+  const row = over.stats[0];
+  const at = k => STAT_KEYS.indexOf(k);
+  for (const bad of [
+    [row], [row, row, row], 'stats', [row, row.slice(1)], [row, [...row, 0]],
+    [row, row.map((n, i) => (i === at('kos') ? 100 : n))], [row, row.map((n, i) => (i === at('damage') ? 10000 : n))],
+    [row, row.map((n, i) => (i === at('hits') ? -1 : n))], [row, row.map((n, i) => (i === at('gifts') ? .5 : n))],
+    [row, row.map((n, i) => (i === at('supers') ? null : n))],
+  ]) assert.equal(readBrawlOver({ ...over, stats: bad }), null, JSON.stringify(bad));
+});
+
+test('Both screens build the stat card from the same numbers', () => {
+  const root = new URL('../', import.meta.url);
+  const game = readFileSync(new URL('sidecars/garden-brawl/game.mjs', root), 'utf8');
+  assert.match(game, /function matchOver\(stats = brawlStats\(run\)\)/);
+  assert.match(game, /friend\.send\('over', \{[^}]*stats: packBrawlStats\(stats\)/);
+  assert.match(game, /matchOver\(mine\.stats\)/);
+  const html = readFileSync(new URL('sidecars/garden-brawl/index.html', root), 'utf8');
+  assert.match(html, /<section id="versus"[^>]*hidden><\/section>\s*<div class="actions">/, 'the card sits above the end screen buttons');
+  const css = readFileSync(new URL('sidecars/garden-brawl/brawl.css', root), 'utf8');
+  assert.match(css, /prefers-reduced-motion:reduce\)\{\.vs-row\{animation:none\}/);
 });

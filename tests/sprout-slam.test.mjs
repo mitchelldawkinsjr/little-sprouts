@@ -8,7 +8,10 @@ import { GAME_ADDED } from '../lib/game-discovery.mjs';
 import { inventory } from '../tools/static-files.mjs';
 import {
   DUNK_RANGE, GOOD, HOOP_X, MODES, PERFECT, STREAK, TAP, THREE_DIST, TURBO_DUNK,
-  botInput, canDunk, giveSuper, makeChance, makeRun, qualityOf, step,
+  STAT_KEYS, botInput, canDunk, giveSuper, makeChance, makeRun, qualityOf, slamStats, statRows, step,
+} from '../sidecars/sprout-slam/logic.mjs';
+import {
+  LEVEL_UP_WINS, TOP, TOP_STEPS, afterMatch, botSpec, pickLevel, readLadder, sharpen, startLadder, streakTag, writeLadder,
 } from '../sidecars/sprout-slam/logic.mjs';
 
 const DT = 1 / 120;
@@ -289,4 +292,175 @@ test('after a bloom wilts by time, three more in a row bloom again', () => {
   const again = [];
   for (let n = 0; n < STREAK; n++) again.push(...basket());
   assert.ok(again.some(e => e.type === 'bloom' && e.who === 0));
+});
+
+test('the stat card counts shots tried and made, dunks, sky slams, and baskets in a row', () => {
+  const run = court();
+  const fresh = slamStats(run);
+  for (const s of fresh) for (const k of STAT_KEYS) assert.equal(s[k], 0, k);
+  // A dunk, then a sky slam, by buddy 0.
+  park(run.players[0], HOOP_X - DUNK_RANGE + .3);
+  park(run.players[1], -6, -1);
+  play(run, 240, held(0, 2));
+  run.freeze = run.dead = 0;
+  run.ball.owner = 0;
+  run.ball.dead = false;
+  park(run.players[0], 0);
+  park(run.players[1], -6, -1);
+  giveSuper(run, 0);
+  play(run, 400, i => ({ super: i === 0 }));
+  let [a, b] = slamStats(run);
+  assert.equal(a.made, 2);
+  assert.equal(a.tries, 2);
+  assert.equal(a.dunks, 2, 'a sky slam is a dunk too');
+  assert.equal(a.supers, 1);
+  assert.equal(a.bestRow, 2);
+  assert.equal(b.made, 0);
+  // A jump shot tried counts, made or not.
+  run.freeze = run.dead = 0;
+  run.ball = { ...run.ball, owner: 0, flight: null, dead: false };
+  park(run.players[0], HOOP_X - THREE_DIST - 1);
+  park(run.players[1], -6, -1);
+  play(run, 200, held(0, 30));
+  [a, b] = slamStats(run);
+  assert.equal(a.tries, 3);
+  assert.ok(a.made >= 2 && a.made <= a.tries);
+  // A basket by the other buddy ends the run in a row, but the best one stays.
+  run.freeze = run.dead = 0;
+  run.ball = { ...run.ball, owner: 1, flight: null, dead: false };
+  park(run.players[1], -HOOP_X + DUNK_RANGE - .3, -1);
+  park(run.players[0], 6);
+  play(run, 240, () => ({}), held(0, 2));
+  [a, b] = slamStats(run);
+  assert.equal(b.made, 1);
+  assert.equal(b.dunks, 1);
+  assert.equal(b.bestRow, 1);
+  assert.equal(run.players[0].row, 0);
+  assert.ok(a.bestRow >= 2);
+});
+
+test('the stat card counts steals, blocks and blooms, and its rows compare both buddies', () => {
+  const run = court();
+  run.players[0].steals = 2;
+  run.players[1].blocks = 3;
+  const basket = () => {
+    run.freeze = 0;
+    run.dead = 0;
+    run.ball.owner = 0;
+    run.ball.flight = null;
+    run.ball.dead = false;
+    park(run.players[0], HOOP_X - 1.2);
+    park(run.players[1], -6, -1);
+    play(run, 240, held(0, 2));
+  };
+  for (let n = 0; n < STREAK; n++) basket();
+  const stats = slamStats(run);
+  assert.equal(stats[0].blooms, 1);
+  assert.equal(stats[0].bestRow, STREAK);
+  const rows = statRows(stats);
+  const row = label => rows.find(r => r.label === label);
+  assert.deepEqual(row('Baskets').text, [STREAK + '/' + STREAK, '0/0']);
+  assert.deepEqual(row('Baskets').sub, ['100%', '–']);
+  assert.equal(row('Baskets').lead, 0);
+  assert.equal(row('Steals').lead, 0);
+  assert.deepEqual(row('Blocks').values, [0, 3]);
+  assert.equal(row('Blocks').lead, 1);
+  assert.equal(row('Threes').lead, -1, 'a tie leads nobody');
+  assert.ok(row('Times in bloom'));
+  assert.equal(row('Sky slams'), undefined, 'a stat nobody got is left off');
+  // Numbers stay whole and small, whatever the game holds.
+  run.players[1].steals = 5000;
+  run.players[1].tries = NaN;
+  const [, wild] = slamStats(run);
+  assert.equal(wild.steals, 999);
+  assert.equal(wild.tries, 0);
+});
+
+test('every whole game, bots and all, keeps the stat card honest', () => {
+  for (const mode of [1, 2, 3]) {
+    const run = makeRun(mode, false, false, 11 + mode);
+    run.freeze = 0;
+    for (let i = 0; i < 120 * 180 && !run.done; i++) step(run, DT, [botInput(run, 0, DT)]);
+    assert.ok(run.done, "the game ends");
+    const stats = slamStats(run);
+    stats.forEach((s, who) => {
+      assert.ok(s.made <= s.tries, 'made ' + s.made + ' of ' + s.tries);
+      assert.ok(s.threes + s.dunks <= s.made);
+      assert.ok(s.supers <= s.dunks);
+      assert.ok(s.bestRow <= s.made);
+      const points = run.score[who];
+      assert.ok(points >= 2 * s.made && points <= 3 * s.made, 'points ' + points + ' for ' + s.made + ' baskets');
+    });
+    assert.ok(stats[0].tries + stats[1].tries > 0, 'shots were tried');
+  }
+});
+
+test('the three levels play far apart: Easy is slow and misses, Very tough quick and sharp', () => {
+  const [easy, , tough] = MODES;
+  assert.ok(easy.think >= tough.think * 4, 'Easy thinks much slower');
+  assert.ok(easy.aimErr >= tough.aimErr * 3.5, 'Easy lets go far from the top');
+  assert.ok(easy.aimErr > GOOD && tough.aimErr < PERFECT * 1.25, 'Easy often misses; Very tough is mostly perfect');
+  assert.ok(easy.speed <= .7 && tough.speed === 1);
+  assert.ok(easy.dunk < tough.dunk / 2 && easy.steal < tough.steal / 4 && easy.block < tough.block / 4);
+  // Bot against bot: a Very tough rival beats an Easy one.
+  let toughWins = 0;
+  for (const seed of [3, 5, 8]) {
+    const run = makeRun(3, false, false, seed);
+    for (let t = 0; t < 400 && !run.done; t += DT) {
+      run.spec = MODES[0];
+      const easyInput = botInput(run, 0, DT);
+      run.spec = MODES[2];
+      step(run, DT, [easyInput]);
+    }
+    if (run.winner === 1) toughWins++;
+  }
+  assert.ok(toughWins >= 2, 'Very tough won ' + toughWins + ' of 3');
+});
+
+test('each win in a row sharpens the rival a third of the way to the next level', () => {
+  assert.equal(botSpec(1, 0), MODES[0]);
+  const one = botSpec(1, 1), two = botSpec(1, 2);
+  assert.equal(one.name, 'Easy');
+  assert.ok(Math.abs(one.aimErr - (MODES[0].aimErr + (MODES[1].aimErr - MODES[0].aimErr) / 3)) < 1e-3);
+  assert.ok(Math.abs(two.speed - (MODES[0].speed + (MODES[1].speed - MODES[0].speed) * 2 / 3)) < 1e-3);
+  assert.ok(MODES[0].think > one.think && one.think > two.think && two.think > MODES[1].think);
+  assert.deepEqual(botSpec(2, 9), botSpec(2, LEVEL_UP_WINS - 1));
+  assert.ok(botSpec(3, 1).block > MODES[2].block);
+  for (const key of ['think', 'aimErr', 'steal', 'block', 'speed']) assert.ok(Math.abs(botSpec(3, TOP_STEPS)[key] - TOP[key]) < 1e-3, key);
+  assert.deepEqual(botSpec(3, 50), botSpec(3, TOP_STEPS));
+  assert.equal(sharpen(makeRun(2, false, false, 1), 1).spec.think, botSpec(2, 1).think);
+  assert.equal(sharpen(makeRun(2, false, true, 1), 2).spec, MODES[1], 'two players have no rival to change');
+  // A sharpened rival still plays a whole game with its buttons in range.
+  const run = sharpen(makeRun(3, false, false, 4), 3);
+  for (let t = 0; t < 120 && !run.done; t += DT) {
+    const input = botInput(run, 0, DT);
+    assert.ok(Math.abs(input.x) <= 1);
+    step(run, DT, [input]);
+  }
+  assert.ok(run.done);
+});
+
+test('the ladder: learner level first, a picked level sticks, three wins in a row move up', () => {
+  const none = readLadder(undefined);
+  assert.deepEqual(none, { level: 0, streak: 0, picked: false });
+  assert.deepEqual(readLadder('nope'), none);
+  assert.equal(startLadder(none, 0).level, 1);
+  assert.equal(startLadder(none, 2).level, 2);
+  const played = readLadder(writeLadder({ level: 2, streak: 2, picked: false }));
+  assert.deepEqual(startLadder(played, 1), { level: 2, streak: 2, picked: false });
+  assert.deepEqual(startLadder(played, 3), { level: 3, streak: 0, picked: false });
+  const picked = pickLevel(played, 1);
+  assert.deepEqual(picked, { level: 1, streak: 0, picked: true });
+  assert.deepEqual(startLadder(readLadder(writeLadder(picked)), 3), picked);
+  let ladder = { level: 1, streak: 0, picked: true };
+  const ups = [];
+  for (const won of [true, true, true, true, true, true, false]) {
+    const next = afterMatch(ladder, won);
+    ladder = next.ladder;
+    ups.push(next.levelUp);
+  }
+  assert.deepEqual(ups, [false, false, true, false, false, true, false]);
+  assert.deepEqual(ladder, { level: 3, streak: 0, picked: true });
+  assert.deepEqual(afterMatch({ level: 3, streak: 4, picked: false }, true), { ladder: { level: 3, streak: 5, picked: false }, levelUp: false });
+  assert.equal(MODES[1].name + streakTag(2), 'Harder · 🔥2');
 });

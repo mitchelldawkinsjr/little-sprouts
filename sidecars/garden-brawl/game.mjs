@@ -1,5 +1,5 @@
 import { sfx } from '../../lib/game-sound.mjs?v=audio2';
-import { BUDDIES, buddyKind } from '../../lib/buddy2d.mjs?v=gear2';
+import { BUDDIES, buddyKind, drawBuddy } from '../../lib/buddy2d.mjs?v=gear2';
 import { readPad } from '../../lib/pad-core.mjs';
 import { attachTouchControls, buttonSpot, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch4';
 import { loadControls, padDown } from '../../lib/control-map.mjs?v=1';
@@ -7,12 +7,15 @@ import { wireButtons } from '../../lib/controls-panel.mjs?v=1';
 import { CONTROLS, KEYS } from './controls.mjs?v=1';
 import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
-import { LIVES, MODES, POWERS, ROUNDS_TO_WIN, difficulty, givePower, makeRun, nextRound, step } from './logic.mjs?v=2';
-import { COLORS, makeView } from './view.mjs?v=2';
 import {
-  makeBrawlFriends, mirrorEvent, packBrawlSnapshot, readBrawlInput, readBrawlNext, readBrawlOver, readBrawlRound,
+  LADDER_KEY, LIVES, MODES, POWERS, ROUNDS_TO_WIN, afterMatch, brawlStats, difficulty, givePower, makeRun, nextRound, pickLevel, readLadder,
+  sharpen, startLadder, statRows, step, streakTag, writeLadder,
+} from './logic.mjs?v=3';
+import { COLORS, makeView } from './view.mjs?v=3';
+import {
+  makeBrawlFriends, mirrorEvent, mirrorOver, packBrawlSnapshot, packBrawlStats, readBrawlInput, readBrawlNext, readBrawlOver, readBrawlRound,
   readBrawlSnapshot, readBrawlStart, roomCode,
-} from './friends.mjs?v=1';
+} from './friends.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 // With no learner question from Little Sprouts (Arcade, two players, this page on its own),
@@ -43,6 +46,14 @@ const view = makeView(ctx, { reduced });
 // Which controller button does each move, and where the screen buttons sit (Buttons in the menu).
 const store = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
 let controls = loadControls(store, CONTROLS);
+// The level against the rival buddy and the wins in a row on it (logic.mjs, the step-up ladder),
+// kept on this device. Until Little Sprouts sends the learner's level, the saved one (or Easy).
+const savedLadder = () => { try { return readLadder(store?.getItem(LADDER_KEY)); } catch { return readLadder(null); } };
+let ladder = startLadder(savedLadder());
+mode = ladder.level;
+function saveLadder() {
+  try { store?.setItem(LADDER_KEY, writeLadder(ladder)); } catch { /* not saved */ }
+}
 const touch = attachTouchControls({
   half: 'left',
   tint: '#7cc95a',
@@ -80,6 +91,8 @@ function setBuddy() {
 }
 function freshRun() {
   run = makeRun(mode, learning, two, (Math.random() * 2 ** 32) >>> 0);
+  // Wins in a row sharpen the rival buddy; two players and friend brawls have none.
+  if (!two && !friendMatch && mode === ladder.level) sharpen(run, ladder.streak);
   view.reset();
   snapCamera = true;
 }
@@ -90,13 +103,17 @@ function levelButtons() {
   });
 }
 for (const button of modes) button.addEventListener('click', () => {
-  mode = difficulty(+button.value);
+  // A level the child picks sticks, over the learner's level from Little Sprouts.
+  ladder = pickLevel(ladder, difficulty(+button.value));
+  saveLadder();
+  mode = ladder.level;
   freshRun();
   levelButtons();
   target();
 });
 function target() {
-  $('target').textContent = MODES[mode - 1].name + ' · ' + run.stage.name;
+  const streak = phase === 'menu' && mode === ladder.level ? streakTag(ladder.streak) : '';
+  $('target').textContent = MODES[mode - 1].name + streak + ' · ' + run.stage.name;
 }
 const padCount = () => {
   try { return [...(navigator.getGamepads?.() || [])].filter(Boolean).length; } catch { return 0; }
@@ -128,6 +145,7 @@ function setPhase(next) {
   const live = phase === 'run';
   canvas.toggleAttribute('data-touch-ignore', !live);
   $('menu').hidden = !['loading', 'menu', 'pause', 'win', 'friends'].includes(phase);
+  if (phase !== 'win') $('versus').hidden = true;
   $('friend-room').hidden = phase !== 'friends';
   $('play').hidden = phase === 'friends';
   $('levels').hidden = phase !== 'menu';
@@ -173,6 +191,8 @@ const DESCRIPTION = 'Bop the other buddy off the stump!';
 function home() {
   friendMatch = false;
   two = false;
+  // Back from a friend brawl (the host may have picked another stage): the level for playing alone.
+  mode = ladder.level;
   setBuddy();
   freshRun();
   setPhase('menu');
@@ -200,7 +220,7 @@ async function openRound() {
   const label = 'Round ' + run.round;
   if (learning) {
     setPhase('question');
-    await quiz.ask({ title: '🥊 ' + label, note: 'Answer right to start the round.' });
+    await quiz.ask({ title: '🥊 ' + label, note: 'Answer right to start the round.', cheer: 'Yes! Let’s brawl!' });
     if (phase !== 'question') return;
   }
   if (friendMatch) {
@@ -286,7 +306,7 @@ async function gift(e) {
   }
   // Every power-up is behind a right answer. Only the learner's own questions count toward stars.
   setPhase('question');
-  await quiz.ask({ title: (two ? names[e.who] + ' · ' : '') + power.icon + ' ' + power.name, note: 'Answer right to open the gift.' });
+  await quiz.ask({ title: (two ? names[e.who] + ' · ' : '') + power.icon + ' ' + power.name, note: 'Answer right to open the gift.', cheer: 'Yes! ' + power.name + '!' });
   if (phase !== 'question') return;
   givePower(run, e.who, e.power);
   countIn(power.icon + ' ' + power.name + '!', () => { play(); powerUp(e.who, e.power); }, 1);
@@ -310,21 +330,35 @@ function afterRound() {
   paintHud();
   openRound();
 }
-function matchOver() {
+/** stats: the stat card's numbers for the whole match. On a friend's screen they are the ones the
+ * host sent, and null (no card) from a host that sent none. */
+function matchOver(stats = brawlStats(run)) {
   if (friendMatch && room.host) {
-    friend.send('over', { winner: run.winner, wins: run.wins.slice(), kos: run.players.map(p => Math.min(99, p.kos)) });
+    friend.send('over', { winner: run.winner, wins: run.wins.slice(), kos: stats.map(s => s.kos), stats: packBrawlStats(stats) });
   }
   setPhase('win');
   const who = run.winner;
-  const kos = run.players.map(p => p.kos);
+  const kos = stats ? stats.map(s => s.kos) : run.players.map(p => p.kos);
   $('eyebrow').textContent = 'GARDEN BRAWL · ' + run.wins[0] + ' TO ' + run.wins[1];
-  $('headline').textContent = two ? names[who] + ' wins the brawl!' : who === 0 ? 'You win the brawl!' : names[1] + ' wins this time';
+  $('headline').textContent = two ? names[who] + ' wins the brawl!' : who === 0 ? 'You win the brawl!' : friendMatch ? 'Your friend wins!' : names[1] + ' wins this time';
   const times = n => n + (n === 1 ? ' time' : ' times');
   $('description').textContent = two
     ? 'P1 bopped P2 off ' + times(kos[0]) + ', and P2 bopped P1 off ' + times(kos[1]) + '.'
     : who === 0 ? 'You bopped ' + names[1] + ' off the stump ' + times(kos[0]) + '.' : 'You bopped ' + names[1] + ' off ' + times(kos[0]) + '. Try again!';
+  // Against the rival buddy: wins in a row sharpen it, and three in a row move up a level.
+  if (!two && !friendMatch && !run.laddered && run.mode === ladder.level) {
+    run.laddered = true;
+    const next = afterMatch(ladder, who === 0);
+    ladder = next.ladder;
+    saveLadder();
+    if (next.levelUp) {
+      $('description').textContent += ' Level up! ' + MODES[ladder.level - 1].name + ' buddy next.';
+      shout('LEVEL UP!', '🔥', '#ffd43b');
+    } else if (ladder.streak > 1) $('description').textContent += ' 🔥 ' + ladder.streak + ' wins in a row!';
+  }
   $('target').hidden = true;
   $('how').hidden = true;
+  if (stats) paintVersus(statRows(stats), run.wins, 'rounds won', who);
   $('play').textContent = learning ? 'See my stars' : 'Play again';
   $('play').disabled = false;
   $('play').onclick = () => {
@@ -333,6 +367,63 @@ function matchOver() {
     else home();
   };
   $('play').focus();
+}
+
+/** The end-of-match stat card, one on one: both buddies side by side with the rounds they won
+ * (the winner gets the trophy), then a row for each stat with both numbers, the bigger one in its buddy's color. */
+function paintVersus(rows, head, unit, winner) {
+  const box = $('versus');
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const side = i => {
+    const part = el('div', 'vs-side' + (i === winner ? ' won' : ''));
+    part.style.setProperty('--player', COLORS[i]);
+    const face = el('canvas', 'vs-face');
+    face.setAttribute('aria-hidden', 'true');
+    const ratio = Math.min(2, devicePixelRatio || 1), size = 72;
+    face.width = face.height = Math.round(size * ratio);
+    const g = face.getContext('2d');
+    if (g) {
+      g.scale(ratio, ratio);
+      drawBuddy(g, kinds[i], size / 2, size / 2 + 2, 49, { part: 'head', ...(i === 1 ? { gear: '' } : {}), shadow: false });
+    }
+    part.append(el('span', 'vs-crown', i === winner ? '🏆' : ''), face, el('strong', 'vs-name', names[i]), el('b', 'vs-score', String(head[i])), el('small', 'vs-unit', unit));
+    return part;
+  };
+  const top = el('div', 'vs-head');
+  top.append(side(0), el('span', 'vs-mid', 'VS'), side(1));
+  const list = el('ul', 'vs-rows');
+  rows.forEach((row, n) => {
+    const item = el('li', 'vs-row');
+    item.style.setProperty('--n', String(n));
+    // A screen reader hears one sentence for the row; the pieces on screen are for the eyes.
+    item.append(el('span', 'vs-sr', row.label + ': ' + names[0] + ' ' + row.text[0] + ', ' + names[1] + ' ' + row.text[1] + '.'));
+    const value = i => {
+      const v = el('span', 'vs-val' + (row.lead === i ? ' lead' : ''), row.text[i]);
+      v.style.setProperty('--player', COLORS[i]);
+      if (row.sub) v.append(el('small', '', row.sub[i]));
+      v.setAttribute('aria-hidden', 'true');
+      return v;
+    };
+    const label = el('span', 'vs-label', row.icon + ' ' + row.label);
+    label.setAttribute('aria-hidden', 'true');
+    // A bar under the row splits by who had more, so the bigger number shows at a glance.
+    const [a, b] = row.values, total = a + b;
+    const bar = el('span', 'vs-bar');
+    bar.setAttribute('aria-hidden', 'true');
+    bar.style.setProperty('--a', String(total ? a / total : .5));
+    if (!total) bar.classList.add('none');
+    item.append(value(0), label, value(1), bar);
+    list.append(item);
+  });
+  box.style.setProperty('--c0', COLORS[0]);
+  box.style.setProperty('--c1', COLORS[1]);
+  box.replaceChildren(top, list);
+  box.hidden = false;
 }
 
 // Keys (controls.mjs): alone, any of them works. With two players, P1 has the left of the keyboard, P2 the right.
@@ -636,12 +727,14 @@ const friend = makeBrawlFriends({
     } else if (data.t === 'over' && guest() && phase !== 'win') {
       const over = readBrawlOver(data);
       if (!over) return;
+      // The host's seats turned round: on this screen the guest is buddy 0.
+      const mine = mirrorOver(over);
       run.done = true;
-      run.winner = 1 - over.winner;
-      run.wins = [over.wins[1], over.wins[0]];
-      run.players[0].kos = over.kos[1];
-      run.players[1].kos = over.kos[0];
-      matchOver();
+      run.winner = mine.winner;
+      run.wins = mine.wins;
+      run.players[0].kos = mine.kos[0];
+      run.players[1].kos = mine.kos[1];
+      matchOver(mine.stats);
     } else if (data.t === 'pause-request' && room.host && friendMatch) pause();
     else if (data.t === 'pause' && guest()) pause(true);
     else if (data.t === 'resume-request' && room.host && friendMatch && phase === 'pause') $('play').click();
@@ -684,6 +777,8 @@ if (!quiz.live) {
 }
 quiz.ready().then(ready => {
   learning = ready;
+  // Inside Little Sprouts the rival starts at the learner's level, unless the child picked one here.
+  ladder = startLadder(savedLadder(), quiz.level);
   home();
   if (invitedRoom && !learning) {
     friendPanel();

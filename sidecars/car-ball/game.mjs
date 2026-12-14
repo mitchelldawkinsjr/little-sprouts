@@ -208,7 +208,7 @@ async function openKickoff() {
   }
   if (learning && !friendMatch && !match.cars[0].super) {
     setPhase('question');
-    const right = await quiz.ask({ title: '⚽ Kickoff', note: 'Answer right for a super kick: your next hit blasts the ball!' });
+    const right = await quiz.ask({ title: '⚽ Kickoff', note: 'Answer right for a super kick: your next hit blasts the ball!', cheer: 'Yes! Super kick!' });
     if (phase !== 'question') return;
     if (right) superKick(match, 0);
   }

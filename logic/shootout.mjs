@@ -66,6 +66,9 @@ export function createShootout({ ask = true, seconds = SHOOTOUT.seconds, rules =
   const s = {
     left: timed ? seconds : Infinity,
     score: 0, shots: 0, makes: 0, streak: 0, bestStreak: 0, mult: 1,
+    // For the stat card at the end: clean swishes, makes from behind a line (3 or 4 points),
+    // golden balls made, buzzer beaters, the biggest multiplier reached, and the best single shot.
+    swishes: 0, deep: 0, goldens: 0, buzzers: 0, topMult: 1, bestShot: 0,
     golden: false, sinceAsk: 0, asked: 0, right: 0, saved: 0, over: false,
     // The multiplier held while a streak-saver question is up.
     hold: 0
@@ -104,9 +107,15 @@ export function createShootout({ ask = true, seconds = SHOOTOUT.seconds, rules =
       const used = s.mult;
       s.score += points;
       s.makes += 1;
+      if (clean) s.swishes += 1;
+      if (base >= 3) s.deep += 1;
+      if (gold > 1) s.goldens += 1;
+      if (late) s.buzzers += 1;
+      s.bestShot = Math.max(s.bestShot, points);
       s.streak += 1;
       s.bestStreak = Math.max(s.bestStreak, s.streak);
       s.mult = nextMultiplier(s.mult, clean, R.maxMult);
+      s.topMult = Math.max(s.topMult, s.mult);
       s.golden = false;
       return { points, base, mult: used, golden: gold > 1, late, ask: this.dueAsk() };
     },
@@ -145,6 +154,28 @@ export function createShootout({ ask = true, seconds = SHOOTOUT.seconds, rules =
       return view();
     }
   };
+}
+
+/**
+ * The stat card at the end of a round: the player's own shooting, one row each. Moon shot is one
+ * shooter against the clock, so there is no second column. Rows that only matter when they
+ * happen (swishes, golden balls, buzzer beaters) are left out at zero.
+ */
+export function shootoutStats(state) {
+  const n = v => Math.max(0, Math.round(Number(v) || 0));
+  const makes = n(state?.makes), shots = Math.max(makes, n(state?.shots));
+  const rows = [
+    { icon: '🏀', label: 'Made', value: `${makes} of ${shots}`, show: true },
+    { icon: '🎯', label: 'Shooting', value: shots ? `${Math.round(makes / shots * 100)}%` : '–', show: true },
+    { icon: '🔥', label: 'Most in a row', value: String(n(state?.bestStreak)), show: true },
+    { icon: '⚡', label: 'Top streak', value: `${Math.max(1, n(state?.topMult))}×`, show: true },
+    { icon: '📏', label: 'Long shots made', value: String(n(state?.deep)), show: true },
+    { icon: '💫', label: 'Best shot', value: `+${n(state?.bestShot)}`, show: n(state?.bestShot) > 0 },
+    { icon: '✨', label: 'Swishes', value: String(n(state?.swishes)), show: n(state?.swishes) > 0 },
+    { icon: '🌟', label: 'Golden balls made', value: String(n(state?.goldens)), show: n(state?.goldens) > 0 },
+    { icon: '⏰', label: 'Buzzer beaters', value: String(n(state?.buzzers)), show: n(state?.buzzers) > 0 }
+  ];
+  return rows.filter(r => r.show).map(({ icon, label, value }) => ({ icon, label, value }));
 }
 
 function boardEntry(entry) {
