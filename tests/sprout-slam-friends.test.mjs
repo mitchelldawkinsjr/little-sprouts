@@ -17,7 +17,7 @@ const peer = room => {
   assert.equal(room.attach(connection), true);
   return { inbox, send: data => room.receive(connection, msg(data)), disconnect: () => room.detach(connection) };
 };
-const input = (fields = {}) => ({ t: 'input', x: 0, jump: false, shoot: false, tap: false, turbo: false, super: false, ...fields });
+const input = (fields = {}) => ({ t: 'input', x: 0, jump: 0, shoot: false, tap: 0, turbo: false, super: 0, ...fields });
 // What the guest gets from the relay: the host's packet wrapped with the sender's id.
 const wire = data => JSON.stringify({ t: GROUP, type: 'event', id: 1, data });
 
@@ -45,7 +45,15 @@ test('Sprout slam rooms hold two players, and only the host can run the game', (
   guest.send({ t: 'input', x: 0, jump: false });
   now += 50;
   guest.send(input({ super: 'yes' }));
+  now += 50;
+  guest.send(input({ jump: true }));
+  now += 50;
+  guest.send(input({ tap: 256 }));
   assert.equal(host.inbox.length, count, 'out-of-range or missing buttons never reach the host');
+  now += 50;
+  guest.send(input({ jump: 255, tap: 3 }));
+  assert.equal(host.inbox.at(-1).data.jump, 255, 'a press is a count up to 255');
+  assert.equal(host.inbox.at(-1).data.tap, 3);
   guest.send({ t: 'pause-request' });
   assert.equal(host.inbox.at(-1).data.t, 'pause-request');
   guest.send({ t: 'round', winner: 0, round: 1 });
@@ -71,6 +79,8 @@ test('Garden brawl rooms keep their own rules', () => {
   const host = peer(room), guest = peer(room);
   guest.send(input({ shoot: true }));
   assert.equal(host.inbox.some(x => x.type === 'event'), false, 'hoops controls are not brawl controls');
+  guest.send({ t: 'input', x: 0, y: 0, jump: 1, hit: false, special: false, dodge: false, guard: false });
+  assert.equal(host.inbox.some(x => x.type === 'event'), false, 'brawl buttons stay true or false');
   guest.send({ t: 'input', x: 0, y: 0, jump: true, hit: false, special: false, dodge: false, guard: false });
   assert.equal(host.inbox.at(-1).data.jump, true);
   room.close();
@@ -155,10 +165,10 @@ test('A snapshot carries a shot, a dunk, the ball, the seeds, and the events the
   assert.deepEqual(back.ball.flight, { who: 0 });
   assert.deepEqual(back.score, [12, 9]);
   assert.equal(back.seeds.length, MAX_SEEDS, 'only the newest seeds fit');
-  assert.deepEqual(back.events.map(e => e.type), ['score', 'score', 'steal', 'drop'], 'soft bounces, landings, and the final whistle are not sent');
+  assert.deepEqual(back.events.map(e => e.type), ['score', 'score', 'final', 'steal', 'drop'], 'soft bounces and landings are not sent');
   assert.deepEqual(back.events[0], { type: 'score', who: 1, points: 3, kind: 'super', style: 'flip', three: false });
   assert.deepEqual(back.events[1], { type: 'score', who: 0, points: 3, kind: 'shot', quality: 'perfect', three: true });
-  assert.deepEqual(back.events[2], { type: 'steal', who: 0, from: 1, whoosh: true });
+  assert.deepEqual(back.events[3], { type: 'steal', who: 0, from: 1, whoosh: true });
 });
 
 test('Snapshots with bad numbers or too much are refused', () => {
@@ -179,6 +189,12 @@ test('Snapshots with bad numbers or too much are refused', () => {
   assert.equal(readSlamSnapshot({ ...good, e: [[42]] }), null);
   assert.equal(readSlamSnapshot({ ...good, e: [[good.e[0][0], 2]] }), null, 'only buddy 0 or 1');
   assert.equal(readSlamSnapshot({ ...good, e: Array(MAX_EVENTS + 1).fill(good.e[0]) }), null);
+  assert.equal(readSlamSnapshot({ ...good, q: -1 }), null, 'events are numbered from 0');
+  assert.equal(readSlamSnapshot({ ...good, q: 1.5 }), null);
+  assert.equal(readSlamSnapshot(packSlamSnapshot(run, [{ type: 'final', winner: 0, score: [1, 0] }], 41)).first, 41,
+    'the number of the first event comes back');
+  assert.deepEqual(readSlamSnapshot(packSlamSnapshot(run, [{ type: 'final', winner: 0, score: [1, 0] }])).events,
+    [{ type: 'final' }], 'the final whistle reaches the guest');
   assert.equal(packEvents(Array(30).fill({ type: 'dash', who: 0 })).length, MAX_EVENTS);
   assert.deepEqual(readEvents([]), []);
 });
@@ -200,9 +216,13 @@ test('Wild values from the game are kept inside the limits instead of breaking t
 });
 
 test('Guest controls, starts, and the final score are checked', () => {
-  assert.deepEqual(readSlamInput(input({ x: .5, tap: true })),
-    { x: .5, jump: false, shoot: false, tap: true, turbo: false, super: false });
+  assert.deepEqual(readSlamInput(input({ x: .5, tap: 7, shoot: true })),
+    { x: .5, jump: 0, shoot: true, tap: 7, turbo: false, super: 0 });
   assert.equal(readSlamInput(input({ x: 2 })), null);
+  assert.equal(readSlamInput(input({ tap: true })), null, 'a press is a count');
+  assert.equal(readSlamInput(input({ jump: -1 })), null);
+  assert.equal(readSlamInput(input({ super: 256 })), null);
+  assert.equal(readSlamInput(input({ turbo: 1 })), null, 'a held button is true or false');
   assert.equal(readSlamInput({ t: 'input', x: 0 }), null);
   assert.deepEqual(readSlamStart({ t: 'start', mode: 3, seed: 0 }), { mode: 3, seed: 0 });
   assert.equal(readSlamStart({ t: 'start', mode: 0, seed: 1 }), null);
@@ -239,7 +259,7 @@ test('The page and the shelf offer play with a friend in Arcade', () => {
     'friend-copy', 'friend-roster', 'friend-host', 'friend-wifi-host', 'friend-wifi-join', 'friend-wifi-add', 'friend-code-row',
     'friend-code', 'friend-join', 'friend-start', 'friend-back']) assert.match(html, new RegExp('id="' + id + '"'), id);
   const game = readFileSync(new URL('sidecars/sprout-slam/game.mjs', root), 'utf8');
-  assert.match(game, /from '\.\/friends\.mjs\?v=1'/);
+  assert.match(game, /from '\.\/friends\.mjs\?v=2'/);
   for (const id of [...game.matchAll(/\$\('([\w-]+)'\)/g)].map(m => m[1])) assert.match(html, new RegExp('id="' + id + '"'), 'the page has #' + id);
   const spec = sidecarGame('sprout-slam');
   assert.match(spec.arcade, /another device/);

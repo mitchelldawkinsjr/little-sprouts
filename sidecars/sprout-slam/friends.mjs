@@ -15,7 +15,6 @@ const WIDE = COURT + 2;
 const place = n => round(clamp(n, -WIDE, WIDE));
 const flag = v => [0, 1].includes(v);
 const seat = v => v === 0 || v === 1;
-const BUTTONS = ['jump', 'shoot', 'tap', 'turbo', 'super'];
 const QUALITIES = ['perfect', 'good', 'off'];
 const KINDS = ['shot', 'dunk', 'super'];
 const DUNK_KINDS = ['dunk', 'super'];
@@ -82,6 +81,7 @@ const EVENTS = {
   drop: ['x'],
   gift: ['who'],
   sudden: [],
+  final: [],
 };
 const EVENT_IDS = Object.keys(EVENTS);
 const PLAYER_KEYS = new Set(['who', 'victim', 'from']);
@@ -107,11 +107,12 @@ function readValue(key, n) {
 }
 
 /** Only the events the guest needs, packed as [type, ...numbers]. A soft bounce makes no sound. */
+export const sendable = e => !!EVENTS[e.type] && (e.type !== 'bounce' || !!e.hard);
 export function packEvents(events) {
   const rows = [];
   for (const e of events) {
     const keys = EVENTS[e.type];
-    if (!keys || (e.type === 'bounce' && !e.hard)) continue;
+    if (!sendable(e)) continue;
     rows.push([EVENT_IDS.indexOf(e.type), ...keys.map(k => packValue(k, e[k]))]);
   }
   return rows.slice(-MAX_EVENTS);
@@ -135,8 +136,14 @@ export function readEvents(rows) {
   return out;
 }
 
+/** The guest's controls. Held buttons are true or false. A press (jump, tap, super) is a count
+ * that goes up by one each time it is pressed, so a message the room drops loses no press:
+ * the next message carries the same count, and the host sees the change. */
+export const PRESSES = ['jump', 'tap', 'super'], MAX_PRESS = 255;
+const count = n => Number.isInteger(n) && n >= 0 && n <= MAX_PRESS;
 export function readSlamInput(value) {
-  if (!value || value.t !== 'input' || !finite(value.x, -1, 1) || BUTTONS.some(b => typeof value[b] !== 'boolean')) return null;
+  if (!value || value.t !== 'input' || !finite(value.x, -1, 1) ||
+      typeof value.shoot !== 'boolean' || typeof value.turbo !== 'boolean' || PRESSES.some(b => !count(value[b]))) return null;
   const { x, jump, shoot, tap, turbo } = value;
   return { x, jump, shoot, tap, turbo, super: value.super };
 }
@@ -155,7 +162,11 @@ export function readSlamOver(value) {
   return { winner: value.winner, score: value.score.slice() };
 }
 
-export function packSlamSnapshot(run, events = []) {
+/** `events` are the host's recent events and `first` is the number of the first one. The host
+ * sends each event in a few snapshots in a row, so one the room drops is not lost; the guest
+ * plays each number once. */
+export const MAX_SEQ = 0x7fffffff;
+export function packSlamSnapshot(run, events = [], first = 0) {
   const b = run.ball;
   return {
     t: 'snap', mode: run.mode, time: round(clamp(run.time, 0, 3600)),
@@ -165,7 +176,7 @@ export function packSlamSnapshot(run, events = []) {
     b: [place(b.x), round(clamp(b.y, -1, 20)), round(clamp(b.vx, -40, 40)), round(clamp(b.vy, -40, 40)),
       seat(b.owner) ? b.owner : -1, seat(b.flight?.who) ? b.flight.who : -1],
     s: run.seeds.slice(-MAX_SEEDS).map(s => [place(s.x), round(clamp(s.y, -1, 20)), round(clamp(s.life, 0, 60)), Math.round(clamp(s.id, 0, 9999))]),
-    e: packEvents(events),
+    e: packEvents(events), q: first,
   };
 }
 
@@ -188,9 +199,10 @@ export function readSlamSnapshot(value) {
     seeds.push({ x: row[0], y: row[1], life: row[2], id: row[3] });
   }
   const events = readEvents(value.e ?? []);
-  if (!events) return null;
+  const first = value.q ?? 0;
+  if (!events || !Number.isInteger(first) || first < 0 || first > MAX_SEQ) return null;
   return { mode: value.mode, time: value.time, clock: value.clock, sudden: !!value.sudden,
-    score: value.score.slice(), players, ball, seeds, events };
+    score: value.score.slice(), players, ball, seeds, events, first };
 }
 
 /** The host's court turned round, so the guest is always buddy 0, shooting at the right hoop,

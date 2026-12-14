@@ -6,7 +6,7 @@ import { makeQuiz } from '../../lib/sidecar-quiz.mjs';
 import { localQuestion } from '../roll/quiz.mjs?v=roll1';
 import { BALL_G, BALL_R, COURT, COURTS, GRAVITY, HALF_W, MODES, difficulty, giveSuper, handOf, makeRun, step } from './logic.mjs?v=2';
 import { COLORS, makeView } from './view.mjs?v=2';
-import { makeSlamFriends, mirrorSnapshot, packSlamSnapshot, readSlamInput, readSlamOver, readSlamSnapshot, readSlamStart, roomCode } from './friends.mjs?v=1';
+import { MAX_EVENTS, MAX_PRESS, PRESSES as SENT_PRESSES, makeSlamFriends, mirrorSnapshot, packSlamSnapshot, readSlamInput, readSlamOver, readSlamSnapshot, readSlamStart, roomCode, sendable } from './friends.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 // With no learner question from Little Sprouts (Arcade, two players, this page on its own),
@@ -27,10 +27,16 @@ let touchDevice = isTouchDevice();
 let kinds = ['fox', 'bear'], names = ['You', 'Bear'];
 // Play with a friend: room is the connection's state. In a game the host runs it and the guest
 // sends its buttons (friendIn) and draws the host's snapshots, seen from its own side of the court.
-const BUTTONS = ['jump', 'shoot', 'tap', 'turbo', 'super'];
 const idle = () => ({ x: 0, jump: false, shoot: false, tap: false, turbo: false, super: false });
-let room = {}, friendMatch = false, friendKind = 'bear', remoteInput = idle(), friendIn = idle();
-let lastPublish = -Infinity, lastInput = -Infinity, publishTimer, hostEvents = [];
+// What the guest sends: held buttons, and a count for each press (see friends.mjs).
+const idleSend = () => ({ x: 0, shoot: false, turbo: false, jump: 0, tap: 0, super: 0 });
+const noPresses = () => ({ jump: 0, tap: 0, super: 0 });
+let room = {}, friendMatch = false, friendKind = 'bear', remoteInput = idle(), friendIn = idleSend();
+let remoteAt = -Infinity, seenPresses = noPresses();
+// The host's recent events (each sent in a few snapshots) and the number of the first one;
+// the guest's number of the last event it has shown.
+let eventLog = [], firstEvent = 0, lastEvent = -1;
+let lastPublish = -Infinity, lastInput = -Infinity, publishTimer, leftNote = '', soloMode = null;
 const invitedRoom = roomCode(new URLSearchParams(location.search).get('room'));
 const guest = () => friendMatch && !room.host;
 const canvas = $('world');
@@ -155,6 +161,8 @@ const DUNK_CALLS = {
 };
 const DESCRIPTION = 'Dunk it, swish it, win it!';
 function home() {
+  // Leaving the friend games puts back the court and level picked for playing alone.
+  if (soloMode !== null) { mode = soloMode; soloMode = null; }
   friendMatch = false;
   two = false;
   tour = null;
@@ -463,9 +471,11 @@ function publish(now = false) {
     publishTimer = setTimeout(() => publish(true), wait);
     return;
   }
-  friend.send('snap', packSlamSnapshot(run, hostEvents));
-  hostEvents = [];
-  lastPublish = performance.now();
+  const at = performance.now();
+  // Each event goes out in the snapshots of the next 400 ms, so one the room drops still arrives.
+  while (eventLog.length > MAX_EVENTS || (eventLog.length && at - eventLog[0].at > 400)) { eventLog.shift(); firstEvent++; }
+  friend.send('snap', packSlamSnapshot(run, eventLog.map(item => item.e), firstEvent));
+  lastPublish = at;
 }
 /** Between the host's snapshots the guest's screen keeps things moving the way they were going,
  * for a moment, so running and falling look smooth. The next snapshot puts everything back exactly. */
@@ -489,20 +499,21 @@ function glide(dt, now) {
     b.y = Math.max(BALL_R, b.y + b.vy * dt);
   }
 }
-/** The guest's buttons: presses add up until the next message so none is lost. */
+/** The guest's buttons. Each press adds one to its count, and every message carries the counts,
+ * so a message the room drops loses no press. */
 function sendFriendInput(input, now) {
   // The guest sees the court from the other side: its right is the host's left.
   friendIn.x = -input.x;
   friendIn.shoot = !!input.shoot;
   friendIn.turbo = !!input.turbo;
-  friendIn.jump ||= !!input.jump || !!pressed[0].jump;
-  friendIn.super ||= !!input.super || !!pressed[0].super;
-  friendIn.tap ||= !!input.tap || !!pressed[0].shoot;
+  const press = b => { friendIn[b] = (friendIn[b] + 1) % (MAX_PRESS + 1); };
+  if (input.jump || pressed[0].jump) press('jump');
+  if (input.super || pressed[0].super) press('super');
+  if (input.tap || pressed[0].shoot) press('tap');
   for (const p of pressed) p.jump = p.super = p.shoot = false;
   if (now - lastInput < 50) return;
   friend.send('input', { ...friendIn });
   lastInput = now;
-  friendIn.jump = friendIn.super = friendIn.tap = false;
 }
 
 let last = performance.now(), accumulator = 0;
@@ -526,6 +537,8 @@ function frame(now) {
     glide(dt, now);
     accumulator = 0;
   } else if (phase === 'run') {
+    // A friend who stops sending (a hidden tab, a lost connection) lets go of every button.
+    if (friendMatch && now - remoteAt > 250) remoteInput = idle();
     const inputs = readInputs(pads);
     // Presses from keys, controllers and touch are kept until a step has seen them: on a fast
     // screen some frames run no step, and a press on one of those frames must still count.
@@ -543,7 +556,7 @@ function frame(now) {
       // Each press counts once.
       for (const p of pressed) p.jump = p.super = p.shoot = false;
       accumulator -= 1 / 120;
-      if (friendMatch) hostEvents.push(...events);
+      if (friendMatch) for (const e of events) if (sendable(e)) eventLog.push({ e, at: performance.now() });
       for (const e of events) {
         happened(e);
         if (e.type === 'gift') gift(e);
@@ -557,7 +570,9 @@ function frame(now) {
     if (friendMatch && phase === 'run' && now - lastPublish >= 60) publish();
   } else {
     accumulator = 0;
-    // The guest waits for the host's final score.
+    // The guest waits for the host's final score. The host keeps sending the last snapshot
+    // until then, so the winning basket and the whistle reach the guest.
+    if (phase === 'end' && friendMatch && room.host && now - lastPublish >= 60) publish();
     if (phase === 'end' && !guest() && (endWait -= dt) <= 0) gameOver();
   }
   if (phase !== 'menu' && phase !== 'loading') paintHud();
@@ -574,7 +589,8 @@ function paintRoom() {
   const active = !!room.active;
   const code = room.code || '';
   const ready = players.length === 2;
-  $('friend-status').textContent = room.status ||
+  if (ready) leftNote = '';
+  $('friend-status').textContent = room.status || leftNote ||
     (!active ? 'Start a room, or type a room code to join.' :
       !room.connected ? 'Connecting to the room…' :
       !ready ? 'Waiting for your friend…' :
@@ -630,9 +646,12 @@ function startFriendRun(settings, host) {
   view.reset();
   snapCamera = true;
   remoteInput = idle();
-  friendIn = idle();
-  hostEvents = [];
-  lastPublish = lastInput = -Infinity;
+  friendIn = idleSend();
+  seenPresses = noPresses();
+  eventLog = [];
+  firstEvent = 0;
+  lastEvent = -1;
+  lastPublish = lastInput = remoteAt = -Infinity;
   setBuddy();
   if (!host) {
     // On the guest's screen the guest is buddy 0 and shoots at the right hoop, like the host does.
@@ -655,18 +674,22 @@ function useSnapshot(data) {
   run.players.forEach((p, i) => Object.assign(p, state.players[i]));
   Object.assign(run.ball, state.ball);
   run.seeds = state.seeds;
-  for (const e of state.events) {
+  // The host sends each event in a few snapshots: show each one once.
+  state.events.forEach((e, i) => {
+    if (state.first + i <= lastEvent) return;
+    lastEvent = state.first + i;
     happened(e);
-    if (e.type === 'gift') superReady(e.who);
-  }
+    if (e.type === 'gift') { sfx('pop'); superReady(e.who); }
+  });
 }
 const friend = makeSlamFriends({
   kind: () => buddyKind(),
   update(next) { room = next; if (phase === 'friends') paintRoom(); },
   roster(players) {
     if (friendMatch && players.length < 2) {
-      friendPanel();
-      $('friend-status').textContent = 'Your friend left. Invite them back to play again.';
+      leftNote = 'Your friend left. Invite them back to play again.';
+      // A kid looking at the final score keeps it; Play again opens the friend panel.
+      if (phase !== 'win') friendPanel();
     }
   },
   event(data) {
@@ -679,9 +702,15 @@ const friend = makeSlamFriends({
       if (settings && room.players?.length === 2) startFriendRun(settings, false);
     } else if (data.t === 'input' && room.host && friendMatch) {
       const input = readSlamInput(data);
-      // A press waits for the host's next frame even if newer controls arrive first.
-      if (input) for (const b of ['jump', 'tap', 'super']) input[b] ||= remoteInput[b];
-      if (input) remoteInput = input;
+      if (!input) return;
+      // A press is a count that changed. It waits for the host's next frame, even if newer controls arrive first.
+      const fresh = SENT_PRESSES.filter(b => input[b] !== seenPresses[b]);
+      for (const b of SENT_PRESSES) seenPresses[b] = input[b];
+      // Controls sent just before a pause are not played after it.
+      if (phase !== 'run') return;
+      remoteInput = { x: input.x, shoot: input.shoot, turbo: input.turbo,
+        ...Object.fromEntries(SENT_PRESSES.map(b => [b, remoteInput[b] || fresh.includes(b)])) };
+      remoteAt = performance.now();
     } else if (data.t === 'snap' && guest()) {
       useSnapshot(data);
     } else if (data.t === 'over' && guest() && phase !== 'win') {
@@ -696,9 +725,9 @@ const friend = makeSlamFriends({
     else if (data.t === 'resume-request' && room.host && friendMatch && phase === 'pause') $('play').click();
     else if (data.t === 'resume' && guest() && phase === 'pause') countIn('Back to the game', play, 1);
   },
-  lost() { if (friendMatch || phase === 'friends') friendPanel(); },
+  lost() { if (phase !== 'win' && (friendMatch || phase === 'friends')) friendPanel(); },
 });
-$('friend').onclick = friendPanel;
+$('friend').onclick = () => { soloMode ??= mode; friendPanel(); };
 $('friend-host').onclick = () => friend.host();
 $('friend-wifi-host').onclick = () => friend.hostWifi();
 $('friend-wifi-join').onclick = () => friend.guestWifi();
@@ -735,6 +764,7 @@ quiz.ready().then(ready => {
   learning = ready;
   home();
   if (invitedRoom && !learning) {
+    soloMode ??= mode;
     friendPanel();
     friend.join(invitedRoom);
   }
