@@ -80,7 +80,7 @@ import {
   sidecarGame,
   sidecarIsBuilt,
   stopSidecar
-} from '../lib/sidecar.js?v=power9-bike1';
+} from '../lib/sidecar.js?v=power9-brawl1';
 import {
   SHELF_META,
   shelfOf as shelfIdOf,
