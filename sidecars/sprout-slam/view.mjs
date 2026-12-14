@@ -2,7 +2,7 @@
 // screen; a narrow one follows the ball. Nothing here changes the game; game.mjs passes the run
 // in each frame.
 import { drawBuddy } from '../../lib/buddy2d.mjs?v=gear2';
-import { BALL_R, BOARD, COURT, HOOP_X, RIM_R, RIM_Y, TALL, THREE_DIST, sideOf } from './logic.mjs?v=1';
+import { BALL_R, BOARD, COURT, HOOP_X, RIM_R, RIM_Y, TALL, THREE_DIST, sideOf } from './logic.mjs?v=2';
 
 export const COLORS = ['#2f7d3a', '#c2410c'];
 const SKIES = {
