@@ -29,13 +29,15 @@ button:disabled{cursor:default;opacity:.46}
 .primary{background:var(--ice);color:#fff;border-color:var(--ice)}
 .primary:hover{background:#3d9a4a}
 #how{color:#41613f;font-size:.79rem}
-.moves{list-style:none;margin:8px auto 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;max-width:500px}
-.moves li{display:flex;align-items:center;gap:7px;background:#eef7e6;border:1px solid var(--edge);border-radius:14px;padding:6px 9px;text-align:left}
+.moves{list-style:none;margin:8px auto 4px;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:470px}
+.moves li{display:flex;align-items:center;gap:7px;min-width:0;background:#eef7e6;border:1px solid var(--edge);border-radius:14px;padding:6px 9px;text-align:left}
 .moves .big{font-size:1.65rem;line-height:1}
 .moves b{font-size:1rem;color:var(--light)}
 .moves small{font-size:.7rem;font-weight:800;color:var(--gold)}
-.chips{margin-left:auto;display:flex;gap:3px}
-kbd{font:inherit;font-weight:850;font-size:.82rem;min-width:28px;text-align:center;padding:3px 7px;border-radius:8px;background:#fff;border:1px solid var(--edge);border-bottom-width:3px;color:var(--light)}
+.moves .name{display:flex;flex-direction:column;align-items:flex-start;min-width:0;line-height:1.1}
+.moves li:last-child:nth-child(odd){grid-column:1/-1;justify-self:center;width:calc(50% - 3px)}
+.chips{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:3px;min-width:0}
+kbd{white-space:nowrap;font:inherit;font-weight:850;font-size:.82rem;min-width:28px;text-align:center;padding:3px 7px;border-radius:8px;background:#fff;border:1px solid var(--edge);border-bottom-width:3px;color:var(--light)}
 #how[data-device=keys] kbd.t,#how[data-device=touch] kbd.k,#how:not([data-pad]) kbd.p{display:none}
 .gifts{font-size:.95rem;font-weight:780;color:var(--light)}
 #how details{margin-top:4px}
@@ -55,10 +57,20 @@ kbd{font:inherit;font-weight:850;font-size:.82rem;min-width:28px;text-align:cent
 .team strong{font-size:.68rem;letter-spacing:.08em;color:var(--player);text-transform:uppercase}
 .team b{font-size:1.7rem;line-height:1.05;font-variant-numeric:tabular-nums;color:var(--player)}
 #super{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));background:#fff6cf;border:2px solid #ffd23f;border-radius:14px;padding:6px 12px;font-weight:900;color:#8a5a00;pointer-events:none;box-shadow:0 0 14px #ffd23f99}
-#cars{position:fixed;left:50%;transform:translateX(-50%);bottom:max(10px,env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:calc(100vw - 20px);z-index:6}
-#cars button{min-width:64px;min-height:48px;border:2px solid var(--edge);border-radius:14px;background:#fffdf5ee;font:inherit;font-size:1.3rem;cursor:pointer;display:grid;justify-items:center;line-height:1.1;padding:4px 8px}
-#cars button small{font-size:.68rem;font-weight:800;color:var(--light)}
+#cars{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:8px auto 2px;max-width:470px}
+#cars button{flex:1 1 64px;max-width:76px;min-height:48px;border:2px solid var(--edge);border-radius:14px;background:#fff;font:inherit;font-size:1.3rem;cursor:pointer;display:grid;justify-items:center;line-height:1.1;padding:4px 4px}
+#cars button small{font-size:.68rem;font-weight:800;color:var(--light);white-space:nowrap}
 #cars button[aria-pressed=true]{border-color:var(--ice);background:#e3f1ff;box-shadow:0 0 0 2px var(--ice)}
 #cam{pointer-events:auto;touch-action:none;font-size:.8rem;padding:4px 10px;white-space:nowrap}
 @media(pointer:coarse){#super{bottom:auto;top:max(66px,calc(env(safe-area-inset-top) + 62px));right:max(10px,env(safe-area-inset-right))}}
-@media(max-width:520px){.team{min-width:64px;padding:3px 8px}.team b{font-size:1.3rem}#cars button{min-width:52px;padding:3px 5px}}
+@media(max-width:520px){.team{min-width:64px;padding:3px 8px}.team b{font-size:1.3rem}#cars{display:grid;grid-template-columns:repeat(3,1fr)}
+#cars button{max-width:none}
+.moves{grid-template-columns:1fr}
+.moves li:last-child:nth-child(odd){grid-column:auto;width:auto}}
+
+@media(max-height:620px){.card h1{font-size:clamp(1.4rem,5vh,2.2rem)}
+.card p{margin:3px 0}
+.moves .big{font-size:1.25rem}
+.moves li{padding:4px 8px}
+#cars button{min-height:40px;font-size:1.1rem}
+.gifts{display:none}}
