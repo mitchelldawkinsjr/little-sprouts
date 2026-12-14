@@ -60,7 +60,7 @@ const touch = attachTouchControls({
 });
 const modes = [...$('levels').querySelectorAll('button')];
 // Buttons: a child picks which controller button does each move and where the screen buttons sit.
-const buttons = wireButtons({ spec: CONTROLS, store, touch, button: $('buttons'), menu: $('menu'), onChange(next) { controls = next; } });
+const buttons = wireButtons({ spec: CONTROLS, store, touch, button: $('buttons'), menu: [$('menu'), $('levels')], onChange(next) { controls = next; } });
 
 function fit() {
   const ratio = Math.min(2, devicePixelRatio || 1);
@@ -126,6 +126,8 @@ function resetInput() {
   // padWas stays: a controller button still held from a menu must not count as a new press.
 }
 function setPhase(next) {
+  // Close the Buttons card first, so it puts the menus back before this phase sets them.
+  if (!['menu', 'pause'].includes(next) && buttons.panel.isOpen) buttons.panel.close();
   phase = next;
   resetInput();
   const live = phase === 'run';
@@ -139,7 +141,6 @@ function setPhase(next) {
   $('count').hidden = phase !== 'count';
   $('quit').hidden = phase !== 'pause';
   $('buttons').hidden = phase !== 'menu' && phase !== 'pause';
-  if (!['menu', 'pause'].includes(phase) && buttons.panel.isOpen) buttons.panel.close();
   document.documentElement.style.touchAction = document.body.style.touchAction = live ? 'none' : 'auto';
   syncTouch();
   levelButtons();

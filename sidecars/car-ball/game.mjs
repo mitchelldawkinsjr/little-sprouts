@@ -11,7 +11,7 @@ import { garageChoice, saveGarageChoice } from '../sketchbook/garage.mjs';
 import { BALL, DRAW, MATCH_SECONDS, MODES, VEHICLES, afterGoal, botInput, difficulty, go, makeMatch, step, superKick } from './logic.mjs?v=3';
 import { COLORS, makeView } from './view.mjs?v=3';
 import {
-  carId, makeBallFriends, mirrorSnapshot, packBallSnapshot, readBallInput, readBallOver, readBallSnapshot, readBallStart, roomCode,
+  FRIEND_VERSION, carId, makeBallFriends, mirrorSnapshot, packBallSnapshot, readBallInput, readBallOver, readBallSnapshot, readBallStart, roomCode,
 } from './friends.mjs?v=2';
 
 const $ = id => document.getElementById(id);
@@ -37,7 +37,7 @@ let controls = loadControls(store, CONTROLS);
 // Play with a friend: room is the connection's state. In a match the host runs it, and
 // the guest sends its pedals and buttons (friendIn) and draws the host's snapshots.
 const idle = () => ({ throttle: 0, steer: 0, boost: false, jump: false, flip: false });
-let room = {}, friendMatch = false, friendKind = 'bear', friendCar = 'sports', remoteInput = idle(), friendIn = idle();
+let room = {}, friendMatch = false, friendVersion = 0, friendKind = 'bear', friendCar = 'sports', remoteInput = idle(), friendIn = idle();
 let pausedFrom = () => {}, lastPublish = -Infinity, lastInput = -Infinity, lastSnap = -Infinity, publishTimer, hostEvents = [];
 const invitedRoom = roomCode(new URLSearchParams(location.search).get('room'));
 const guest = () => friendMatch && !room.host;
@@ -61,7 +61,7 @@ const touch = attachTouchControls({
 });
 const modes = [...$('levels').querySelectorAll('button')];
 // Buttons: a child picks which controller button does each move and where the screen buttons sit.
-const buttons = wireButtons({ spec: CONTROLS, store, touch, button: $('buttons'), menu: $('menu'), onChange(next) { controls = next; } });
+const buttons = wireButtons({ spec: CONTROLS, store, touch, button: $('buttons'), menu: [$('menu'), $('levels')], onChange(next) { controls = next; } });
 
 /** The learner's buddy comes from the saved profile; the rival is the next buddy after it (ADR 0001). */
 function setBuddy() {
@@ -132,6 +132,8 @@ function resetInput() {
   padWas.length = 0;
 }
 function setPhase(next) {
+  // Close the Buttons card first, so it puts the menus back before this phase sets them.
+  if (!['menu', 'pause'].includes(next) && buttons.panel.isOpen) buttons.panel.close();
   phase = next;
   resetInput();
   const live = phase === 'run' || phase === 'goal';
@@ -148,7 +150,6 @@ function setPhase(next) {
   $('count').hidden = phase !== 'count';
   $('quit').hidden = phase !== 'pause';
   $('buttons').hidden = phase !== 'menu' && phase !== 'pause';
-  if (!['menu', 'pause'].includes(phase) && buttons.panel.isOpen) buttons.panel.close();
   document.documentElement.style.touchAction = document.body.style.touchAction = live ? 'none' : 'auto';
   syncTouch();
   levelButtons();
@@ -258,7 +259,7 @@ function pause(fromRoom = false) {
 }
 $('pause').onclick = () => pause();
 $('quit').onclick = () => {
-  if (friendMatch) { friend.leave(); friendKind = 'bear'; }
+  if (friendMatch) { friend.leave(); friendKind = 'bear'; friendVersion = 0; }
   home();
 };
 function toggleBallCam() {
@@ -511,7 +512,9 @@ function frame(now) {
 }
 
 // Play with a friend, each on their own device, through a room online or on the same Wi-Fi.
-const hello = () => ({ kind: buddyKind(), car: myCar });
+const hello = () => ({ kind: buddyKind(), car: myCar, v: FRIEND_VERSION });
+const OLDER_FRIEND = 'Your friend has an older Boost ball. Ask them to close Little Sprouts and open it again, then join again.';
+const sameGame = () => friendVersion === FRIEND_VERSION;
 function paintRoom() {
   const players = room.players || [];
   const host = !!room.host;
@@ -522,6 +525,7 @@ function paintRoom() {
     (!active ? 'Start a room, or type a room code to join.' :
       !room.connected ? 'Connecting to the room…' :
       !ready ? 'Waiting for your friend…' :
+      !sameGame() ? OLDER_FRIEND :
       host ? 'Your friend is here! Start the match when you are ready.' : 'Connected! Waiting for your friend to start.');
   $('friend-roster').textContent = room.connected
     ? players.map(p => p.id === room.id ? 'You' : 'Friend').join(' · ') : '';
@@ -605,11 +609,14 @@ const friend = makeBallFriends({
     if (!data) return;
     if (data.t === 'hi' && BUDDIES.includes(data.kind)) {
       friendKind = data.kind;
+      friendVersion = data.v === FRIEND_VERSION ? FRIEND_VERSION : 0;
+      if (phase === 'friends') paintRoom();
       friendCar = carId(data.car) || friendCar;
       if (!friendMatch) setBuddy();
     } else if (data.t === 'start' && !room.host) {
       const settings = readBallStart(data);
-      if (settings && room.players?.length === 2 && ['friends', 'win'].includes(phase)) startFriendRun(settings, false);
+      if (!sameGame()) $('friend-status').textContent = OLDER_FRIEND;
+      else if (settings && room.players?.length === 2 && ['friends', 'win'].includes(phase)) startFriendRun(settings, false);
     } else if (data.t === 'input' && room.host && friendMatch) {
       const input = readBallInput(data);
       // A press waits for the host's next step even if newer pedals arrive first.
@@ -647,11 +654,12 @@ $('friend-join').onclick = () => {
 };
 $('friend-start').onclick = () => {
   if (!room.host || room.players?.length !== 2) return;
+  if (!sameGame()) { $('friend-status').textContent = OLDER_FRIEND; return; }
   const settings = { mode, seed: (Math.random() * 0x100000000) >>> 0, cars: [myCar, friendCar] };
   friend.send('start', settings);
   startFriendRun(settings, true);
 };
-$('friend-back').onclick = () => { friend.leave(); friendKind = 'bear'; home(); };
+$('friend-back').onclick = () => { friend.leave(); friendKind = 'bear'; friendVersion = 0; home(); };
 $('friend-copy').onclick = async () => {
   try {
     await navigator.clipboard.writeText($('friend-invite').href);

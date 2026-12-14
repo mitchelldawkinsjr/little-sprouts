@@ -8,6 +8,9 @@ import { CAR, DEMO, DRAW, MATCH_SECONDS, OVERTIME_CAP, VEHICLES } from './logic.
 
 export { roomCode };
 export const GAME = 'car-ball';
+// Both devices must run the same Boost ball: version 2 added the crash boom to each car's row.
+// An older game sends no version, and its friend says so instead of starting a match that would freeze.
+export const FRIEND_VERSION = 2;
 const finite = (n, min, max) => Number.isFinite(n) && n >= min && n <= max;
 const round = n => Math.round(n * 100) / 100;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, Number.isFinite(n) ? n : 0));
