@@ -1,7 +1,7 @@
 // Garden brawl drawing: a 2D canvas, side view. The camera zooms to keep both buddies in sight.
 // Nothing here changes the brawl; game.mjs passes the run in each frame.
 import { drawBuddy } from '../../lib/buddy2d.mjs?v=gear2';
-import { BLAST, MOVES, POWERS, TALL, hitBox, isOut, scaleOf } from './logic.mjs?v=1';
+import { BLAST, GUARD_MAX, MOVES, POWERS, SHOT, TALL, WHIRL_R, hitBox, isOut, scaleOf } from './logic.mjs?v=2';
 
 export const COLORS = ['#2f7d3a', '#c2410c'];
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",system-ui,sans-serif';
@@ -10,14 +10,22 @@ const SKIES = {
   pond: { top: '#a7e3da', low: '#f0fbf3', hill: ['#93d0a6', '#6fb98a'], sun: '#fff7c2' },
   night: { top: '#1c2950', low: '#4b5b92', hill: ['#2c4d4a', '#21403c'], sun: '#f4f1d0' },
 };
-const GIFT_TINT = { big: '#e85d5d', speed: '#f2b630', bubble: '#5bb8e8', star: '#f59e0b', feather: '#9b7bd8', honey: '#d98c2b' };
+const GIFT_TINT = {
+  big: '#e85d5d', speed: '#f2b630', bubble: '#5bb8e8', star: '#f59e0b', feather: '#9b7bd8', honey: '#d98c2b',
+  spicy: '#e8452c', ice: '#7fd3f0', whirl: '#8fcfbf', oneup: '#4cc96a',
+};
+// Comic words that pop out of a hit: light taps, big smacks, and the special kinds.
+const LIGHT_WORDS = ['BOP!', 'BAP!', 'BIP!'];
+const STRONG_WORDS = ['WHAM!', 'POW!', 'BONK!', 'KABOOM!'];
 
 /** ctx: a 2D canvas context. reduced: true for prefers-reduced-motion (no shaking). */
 export function makeView(ctx, { reduced = false } = {}) {
   let w = 1, h = 1, dpr = 1;
   const cam = { x: 0, y: 2, zoom: 40, ready: false };
-  const looks = [{ step: 0, squash: 0 }, { step: 0, squash: 0 }];
-  let parts = [], shake = 0, clock = 0;
+  const looks = [{ step: 0, squash: 0, flash: 0, trail: 0 }, { step: 0, squash: 0, flash: 0, trail: 0 }];
+  // parts: dots of dust and confetti. rings: the starburst where a hit lands. words: the comic
+  // words and damage numbers that float up from a hit.
+  let parts = [], rings = [], words = [], shake = 0, clock = 0;
   const stars = Array.from({ length: 40 }, (_, i) => ({ x: (i * 97.3) % 1, y: ((i * 53.1) % 1) * .55, r: .6 + (i % 3) * .4 }));
 
   function resize(width, height, ratio = 1) {
@@ -232,7 +240,30 @@ export function makeView(ctx, { reduced = false } = {}) {
     if (p.ground) look.step += Math.abs(p.vx) * dt * 2.4;
     else look.step = 0;
     look.squash += ((p.attack ? -.12 : p.ground ? 0 : .08) - look.squash) * Math.min(1, dt * 14);
-    const x = sx(p.x), feet = sy(p.y), tall = TALL * s * cam.zoom * 1.12;
+    look.flash = Math.max(0, look.flash - dt);
+    // A buddy that was just hit wobbles for a moment (not with reduced motion).
+    const wobble = !reduced && look.flash > 0 ? Math.sin(clock * 90) * look.flash * cam.zoom * .5 : 0;
+    const x = sx(p.x) + wobble, feet = sy(p.y), tall = TALL * s * cam.zoom * 1.12;
+    // A buddy flying from a big hit leaves a puffy trail behind it.
+    const flying = p.stun > 0 && !p.ground && Math.hypot(p.vx, p.vy) > 8;
+    if (flying && (look.trail -= dt) <= 0) {
+      look.trail = .03;
+      parts.push({ x: p.x, y: p.y + TALL * s / 2, vx: 0, vy: .6, life: .45, max: .45, color: '#f2f2ee', size: .2 + Math.random() * .12 });
+    }
+    if (p.whirl > 0) {
+      // Whirlwind: a ring of wind turning around the buddy.
+      ctx.save();
+      ctx.strokeStyle = 'rgba(120,200,185,.8)';
+      ctx.lineWidth = Math.max(2, cam.zoom * .08);
+      const r = WHIRL_R * s * cam.zoom;
+      for (let i = 0; i < 3; i++) {
+        const turn = clock * 9 + i * 2.1;
+        ctx.beginPath();
+        ctx.ellipse(x, feet - tall * .5, r, r * .78, 0, turn, turn + 1.3);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     const blink = p.safe > 0 && Math.floor(p.safe * 10) % 2 === 0;
     const alpha = p.dodge > 0 ? .45 : blink ? .5 : 1;
     if (p.star > 0) {
@@ -253,6 +284,76 @@ export function makeView(ctx, { reduced = false } = {}) {
       ...(who === 1 ? { gear: '' } : {}),
     });
     ctx.restore();
+    if (look.flash > 0) {
+      // The hit flash: a bright glow over the buddy for a moment.
+      ctx.save();
+      ctx.globalAlpha = Math.min(.75, look.flash * 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(x, feet - tall * .5, tall * .42, tall * .52, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (p.frozen > 0) {
+      // Freeze touch: a block of ice around the buddy.
+      ctx.save();
+      ctx.globalAlpha = .6;
+      ctx.fillStyle = '#bfefff';
+      ctx.strokeStyle = '#5fb8e0';
+      ctx.lineWidth = Math.max(2, cam.zoom * .06);
+      roundRect(x - tall * .5, feet - tall * 1.05, tall, tall * 1.08, tall * .14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.globalAlpha = .9;
+      ctx.strokeStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(x - tall * .32, feet - tall * .9);
+      ctx.lineTo(x - tall * .12, feet - tall * .7);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (p.guarding) {
+      // Guard: a big leaf shield held up on the side the buddy faces, paler as the guard wears down.
+      ctx.save();
+      const gx = x + p.face * tall * .42;
+      ctx.globalAlpha = .45 + .5 * (p.guard / GUARD_MAX);
+      ctx.fillStyle = '#7fd062';
+      ctx.strokeStyle = '#2f7d3a';
+      ctx.lineWidth = Math.max(2, cam.zoom * .07);
+      ctx.beginPath();
+      ctx.ellipse(gx, feet - tall * .5, tall * .2, tall * .55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(gx, feet - tall * .95);
+      ctx.lineTo(gx, feet - tall * .05);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (p.guard < GUARD_MAX - .01) {
+      // The guard meter: a little bar under the feet, green to red as it empties.
+      const bw = tall * .8, bh = Math.max(4, cam.zoom * .12), by = feet + bh * .8;
+      const left = p.guard / GUARD_MAX;
+      ctx.fillStyle = 'rgba(31,61,34,.55)';
+      roundRect(x - bw / 2, by, bw, bh, bh / 2);
+      ctx.fill();
+      ctx.fillStyle = p.broken ? '#9ca3af' : left > .5 ? '#5fb547' : left > .25 ? '#f2b630' : '#e8452c';
+      roundRect(x - bw / 2, by, Math.max(bh, bw * left), bh, bh / 2);
+      ctx.fill();
+    }
+    if (!p.ground && p.stun <= 0) {
+      // Jumps left in the air: one little leaf dot each, under the feet.
+      const r = Math.max(3, cam.zoom * .09);
+      for (let i = 0; i < p.airJumps; i++) {
+        ctx.fillStyle = '#7fd062';
+        ctx.strokeStyle = '#2f7d3a';
+        ctx.lineWidth = Math.max(1, r * .4);
+        ctx.beginPath();
+        ctx.arc(x + (i - (p.airJumps - 1) / 2) * r * 2.6, feet + r * 2, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
     if (p.stun > 0) {
       // Little stars spin over a buddy that was just bopped.
       ctx.font = `${Math.round(cam.zoom * .38)}px ${EMOJI}`;
@@ -294,6 +395,79 @@ export function makeView(ctx, { reduced = false } = {}) {
     }
   }
 
+  /** Seeds in flight: a little seed with a streak behind it (a flame for spicy seeds). */
+  function shots(run) {
+    for (const shot of run.shots) {
+      const x = sx(shot.x), y = sy(shot.y), r = SHOT.r * cam.zoom;
+      const back = -Math.sign(shot.vx);
+      ctx.save();
+      ctx.globalAlpha = .55;
+      ctx.strokeStyle = shot.hot ? '#ff9a3c' : '#e6ffd1';
+      ctx.lineWidth = r * 1.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + back * r * 3.2, y + (shot.vy || 0) * r * .08);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = shot.hot ? '#e8452c' : '#8a5a35';
+      ctx.strokeStyle = shot.hot ? '#ffd43b' : '#5fb547';
+      ctx.lineWidth = Math.max(1.5, r * .3);
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * 1.1, r * .8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** The starbursts and the floating words. */
+  function pops(dt) {
+    for (const q of rings) {
+      q.life -= dt;
+      const t = 1 - q.life / q.max;
+      const r = q.size * cam.zoom * (.5 + t * .9);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, .85 * (1 - t));
+      ctx.fillStyle = q.color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(2, cam.zoom * .06);
+      ctx.beginPath();
+      const spikes = 9;
+      for (let i = 0; i <= spikes * 2; i++) {
+        const a = i / (spikes * 2) * Math.PI * 2 + q.turn;
+        const len = i % 2 ? r * .45 : r;
+        ctx[i ? 'lineTo' : 'moveTo'](sx(q.x) + Math.cos(a) * len, sy(q.y) + Math.sin(a) * len);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    rings = rings.filter(q => q.life > 0);
+    for (const q of words) {
+      q.life -= dt;
+      q.y += q.rise * dt;
+      const t = 1 - q.life / q.max;
+      // Pops in big, settles, then fades.
+      const grow = reduced ? 1 : t < .15 ? .6 + t / .15 * .6 : 1.2 - Math.min(.2, (t - .15));
+      const fs = Math.max(12, Math.round(q.size * cam.zoom * grow));
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, q.life / q.max * 2.2));
+      ctx.font = `900 ${fs}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(3, fs * .2);
+      ctx.strokeStyle = '#1f3d22';
+      ctx.strokeText(q.text, sx(q.x), sy(q.y));
+      ctx.fillStyle = q.color;
+      ctx.fillText(q.text, sx(q.x), sy(q.y));
+      ctx.restore();
+    }
+    words = words.filter(q => q.life > 0);
+  }
+
   /** A buddy flying off screen shows up as a bubble at the edge, pointing where it is. */
   function offscreen(run, kinds) {
     run.players.forEach((p, who) => {
@@ -332,10 +506,40 @@ export function makeView(ctx, { reduced = false } = {}) {
         parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life, max: life, color, size });
       }
     };
+    const pick = list => list[Math.floor(Math.random() * list.length)];
+    const word = (x, y, text, color, size = .62, life = .7) => words.push({ x, y, text, color, size, life, max: life, rise: 1.6 });
+    const burst = (x, y, size, color) => rings.push({ x, y, size, color, life: .22, max: .22, turn: Math.random() });
     if (e.type === 'hit') {
-      add(e.x, e.y, e.strong ? 16 : 8, e.strong ? '#ffb020' : '#fff6a0', e.strong ? 9 : 6, .4, .16);
-      if (e.strong && !reduced) shake = Math.max(shake, .22);
-    } else if (e.type === 'blocked') add(e.x, e.y, 10, '#8fd6ff', 6, .45, .14);
+      // Where it landed: a starburst, sparks, a comic word, and the bonks it added.
+      const strong = e.strong;
+      burst(e.x, e.y, strong ? 1 : .7, strong ? '#ffb020' : '#fff27a');
+      add(e.x, e.y, strong ? 18 : 9, strong ? '#ffb020' : '#fff6a0', strong ? 10 : 6, .4, .16);
+      const text = e.ice ? 'FREEZE!' : e.move === 'shot' ? 'PLINK!' : e.move === 'whirl' ? 'WHOOSH!' : strong ? pick(STRONG_WORDS) : pick(LIGHT_WORDS);
+      word(e.x, e.y + .7, text, e.ice ? '#bfefff' : strong ? '#ff6b3d' : '#ffd43b', strong ? .85 : .6, strong ? .85 : .65);
+      word(e.x + (e.side || 1) * .9, e.y + .1, '+' + e.dmg + '%', '#ffffff', .4, .8);
+      looks[e.target].flash = strong ? .28 : .18;
+      if (strong && !reduced) shake = Math.max(shake, .24);
+    } else if (e.type === 'guard') {
+      burst(e.x, e.y, .7, '#8fd6ff');
+      add(e.x, e.y, 8, '#c9f0ff', 5, .3, .12);
+      word(e.x, e.y + .7, 'BLOCK!', '#8fd6ff', .55, .6);
+    } else if (e.type === 'guard-break') {
+      for (const c of ['#7fd062', '#5fb547', '#2f7d3a']) add(e.x, e.y, 6, c, 8, .6, .16);
+      word(e.x, e.y + .6, 'CRACK!', '#ff6b3d', .75, .9);
+      looks[e.who].flash = .25;
+      if (!reduced) shake = Math.max(shake, .18);
+    } else if (e.type === 'jump' && e.air) {
+      // A double jump puffs a little cloud under the feet.
+      const p = run.players[e.who];
+      add(p.x, p.y, 7, '#ffffff', 3.5, .3, .13);
+    } else if (e.type === 'ledge') {
+      add(e.x, e.y + .2, 8, '#fff2a8', 4, .35, .12);
+      word(e.x, e.y + 1.9, 'UP!', '#7fd062', .45, .5);
+    } else if (e.type === 'pop') add(e.x, e.y, 5, '#d6c4a0', 3, .25, .1);
+    else if (e.type === 'blocked') {
+      add(e.x, e.y, 10, '#8fd6ff', 6, .45, .14);
+      word(e.x, e.y + .8, 'BOING!', '#8fd6ff', .55, .6);
+    }
     else if (e.type === 'ko') {
       const colors = ['#ff6b6b', '#ffd43b', '#69db7c', '#4dabf7', '#da77f2'];
       for (const c of colors) add(e.x, e.y, 6, c, 13, .9, .22);
@@ -346,6 +550,11 @@ export function makeView(ctx, { reduced = false } = {}) {
     } else if (e.type === 'gift') {
       const p = run.players[e.who];
       add(p.x, p.y + 1, 12, '#fff2a8', 6, .5, .14);
+    } else if (e.type === 'power') {
+      // A power-up opened: a ring of sparkles in its own color.
+      const p = run.players[e.who];
+      burst(p.x, p.y + .7, 1.3, GIFT_TINT[e.power] || '#ffd43b');
+      add(p.x, p.y + .7, 20, GIFT_TINT[e.power] || '#ffd43b', 8, .7, .16);
     }
   }
 
@@ -383,10 +592,12 @@ export function makeView(ctx, { reduced = false } = {}) {
     // The buddy who swung last draws on top, so its swoosh is never hidden.
     const order = run.players[0].attack && !run.players[1].attack ? [1, 0] : [0, 1];
     for (const who of order) fighter(run, run.players[who], who, kinds, names, dt);
+    shots(run);
     particles(dt);
+    pops(dt);
     offscreen(run, kinds);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
-  return { resize, draw, effect, reset() { parts = []; shake = 0; cam.ready = false; } };
+  return { resize, draw, effect, reset() { parts = []; rings = []; words = []; shake = 0; cam.ready = false; } };
 }

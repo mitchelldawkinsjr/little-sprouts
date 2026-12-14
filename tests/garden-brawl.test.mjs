@@ -7,7 +7,8 @@ import { contextFor } from '../lib/speech-core.mjs';
 import { GAME_ADDED } from '../lib/game-discovery.mjs';
 import { inventory } from '../tools/static-files.mjs';
 import {
-  BLAST, LIVES, MODES, MOVES, POWERS, ROUNDS_TO_WIN, STAGES, botInput, givePower, knockback, makeRun, moveFor, nextRound, step,
+  AIR_JUMPS, BLAST, BUFFER, FEATHER_JUMPS, GUARD_MAX, ICE_TIME, LIVES, MODES, MOVES, POWERS, ROUNDS_TO_WIN, STAGES, WHIRL_R,
+  botInput, givePower, knockback, makeRun, moveFor, nextRound, step,
 } from '../sidecars/garden-brawl/logic.mjs';
 
 const DT = 1 / 120;
@@ -45,7 +46,8 @@ test('the direction held picks the move', () => {
   assert.equal(moveFor('hit', { y: 1 }, true), 'up');
   assert.equal(moveFor('hit', { y: -1 }, true), 'sweep');
   assert.equal(moveFor('hit', { y: -1 }, false), 'spike');
-  assert.equal(moveFor('special', { y: 0 }, true), 'dash');
+  assert.equal(moveFor('special', { y: 0 }, true), 'shot');
+  assert.equal(moveFor('special', { x: 1, y: 0 }, true), 'dash');
   assert.equal(moveFor('special', { y: 1 }, false), 'spin');
   assert.equal(moveFor('special', { y: -1 }, false), 'stomp');
 });
@@ -182,7 +184,7 @@ test('each power does its job', () => {
   givePower(run, 0, 'feather');
   park(run.players[0], 0);
   simulate(run, .1, press({ jump: true }));
-  assert.equal(run.players[0].airJumps, 3);
+  assert.equal(run.players[0].airJumps, FEATHER_JUMPS);
   for (const id of ['big', 'speed']) {
     givePower(run, 1, id);
     assert.equal(run.players[1][id], POWERS[id].seconds);
@@ -206,7 +208,7 @@ test('gifts float down; a player waits for the question, the rival buddy opens i
   assert.equal(got.bot, false);
   assert.equal(run.gifts.length, 0);
   const id = got.power;
-  if (id !== 'honey') assert.equal(run.players[0][id], 0);
+  if (POWERS[id].seconds) assert.equal(run.players[0][id], 0);
 
   const rival = makeRun(1, false, false, 3);
   simulate(rival, 7, () => [{}]);
@@ -216,7 +218,7 @@ test('gifts float down; a player waits for the question, the rival buddy opens i
   park(rival.players[1], box.x, box.y);
   const taken = simulate(rival, .1, () => [{}]).find(e => e.type === 'gift');
   assert.equal(taken.bot, true);
-  if (taken.power !== 'honey') assert.ok(rival.players[1][taken.power] > 0);
+  if (POWERS[taken.power].seconds) assert.ok(rival.players[1][taken.power] > 0);
 });
 
 test('the rival buddy gets back onto the stump after a big bop', () => {
@@ -276,4 +278,182 @@ test('the shelf, controller, speech, discovery, and offline bundle include Garde
   assert.ok(files['./icons/gameplay/garden-brawl.jpg']);
   const docker = readFileSync(new URL('Dockerfile', root), 'utf8');
   assert.match(docker, /COPY sidecars\/garden-brawl /);
+});
+
+// Mechanics borrowed from the Aftershift fighter demo: guard, input buffer, projectile, pushboxes.
+function facing(run, gap = .8) {
+  park(run.players[0], -gap / 2);
+  park(run.players[1], gap / 2);
+  run.players[0].face = 1;
+  run.players[1].face = -1;
+}
+const both = (a, b) => i => [a(i)[0], b(i)];
+
+test('a guard facing the bop blocks it and drains the guard meter, with no bonks', () => {
+  const run = twoRun();
+  facing(run);
+  const events = simulate(run, .3, both(press({ hit: true }), () => ({ guard: true })));
+  const block = events.find(e => e.type === 'guard');
+  assert.ok(block, 'blocked');
+  assert.equal(run.players[1].damage, 0);
+  assert.ok(run.players[1].guard < GUARD_MAX);
+  assert.ok(!events.some(e => e.type === 'hit'));
+});
+
+test('a guard does not stop the stomp', () => {
+  const stomp = twoRun();
+  facing(stomp, 1);
+  const hits = simulate(stomp, .6, both(press({ special: true, y: -1 }), () => ({ guard: true })));
+  assert.ok(hits.some(e => e.type === 'hit' && e.move === 'stomp'), 'the stomp goes under a guard');
+});
+
+test('an empty guard breaks and leaves the buddy dizzy; it fills back up when let go', () => {
+  const run = twoRun();
+  facing(run);
+  run.players[1].guard = .1;
+  const events = simulate(run, .3, both(press({ hit: true }), () => ({ guard: true })));
+  assert.ok(events.some(e => e.type === 'guard-break' && e.who === 1));
+  assert.ok(run.players[1].stun > 0 || run.players[1].broken);
+  assert.equal(run.players[1].guarding, false);
+  const filled = run.players[1].guard;
+  simulate(run, 3, () => [{}, {}]);
+  assert.ok(run.players[1].guard > filled + .5);
+  assert.equal(run.players[1].broken, false);
+});
+
+test('a press made just before the buddy is free still happens', () => {
+  const run = twoRun();
+  park(run.players[0], 0);
+  run.players[1].out = 5;
+  // Start a bop, then press jump during its wind-down: the jump comes out when the bop ends.
+  const m = MOVES.bop;
+  const end = Math.round((m.start + m.active + m.end) / DT);
+  const early = end - Math.floor(BUFFER / DT) + 2;
+  const events = simulate(run, .6, i => [i === 0 ? { hit: true } : i === early ? { jump: true } : {}]);
+  assert.ok(events.some(e => e.type === 'jump' && e.who === 0));
+  // Too early (before the buffer) is dropped.
+  const late = twoRun();
+  park(late.players[0], 0);
+  late.players[1].out = 5;
+  const missed = simulate(late, .6, i => [i === 0 ? { hit: true } : i === 2 ? { jump: true } : {}]);
+  assert.ok(!missed.some(e => e.type === 'jump'));
+});
+
+test('a special with no direction throws a seed that flies and lands a hit', () => {
+  const run = twoRun();
+  park(run.players[0], -3);
+  park(run.players[1], 2);
+  run.players[0].face = 1;
+  const events = simulate(run, .8, press({ special: true }));
+  assert.ok(events.some(e => e.type === 'shot' && e.who === 0));
+  const hit = events.find(e => e.type === 'hit' && e.move === 'shot');
+  assert.ok(hit, 'the seed hits');
+  assert.equal(run.players[1].damage, MOVES.shot.dmg);
+  assert.equal(run.shots.length, 0);
+});
+
+test('seeds from both buddies pop each other', () => {
+  const run = twoRun();
+  park(run.players[0], -4);
+  park(run.players[1], 4);
+  run.players[0].face = 1;
+  run.players[1].face = -1;
+  const events = simulate(run, .8, () => [{ special: true }, { special: true }].map((x, i) => x));
+  assert.ok(events.filter(e => e.type === 'shot').length >= 2);
+  assert.ok(!events.some(e => e.type === 'hit'));
+  assert.equal(run.players[0].damage + run.players[1].damage, 0);
+});
+
+test('buddies push apart instead of standing inside each other, and never off the stump', () => {
+  const run = twoRun();
+  park(run.players[0], 0);
+  park(run.players[1], .1);
+  const main = run.stage.platforms.find(p => p.solid);
+  simulate(run, .1, () => [{}, {}]);
+  assert.ok(run.players[1].x - run.players[0].x >= .84 - 1e-6);
+  // Walking into a buddy at the very edge leaves it on the stump.
+  const edge = twoRun();
+  park(edge.players[1], main.x2 - .05);
+  park(edge.players[0], main.x2 - 1.2);
+  simulate(edge, .6, () => [{ x: 1 }, {}]);
+  assert.equal(edge.players[1].ground, true);
+  assert.ok(edge.players[1].x <= main.x2 + 1e-6);
+  assert.ok(edge.players[0].x < edge.players[1].x);
+  // A dodge slips through.
+  const roll = twoRun();
+  park(roll.players[0], -.5);
+  park(roll.players[1], .5);
+  simulate(roll, .25, i => [i === 0 ? { dodge: true, x: 1 } : { x: 1 }, {}]);
+  assert.ok(roll.players[0].x > roll.players[1].x - .5);
+});
+
+test('three jumps in all, an air jump steers, and a short jump grabs the edge', () => {
+  const run = twoRun();
+  run.players[1].out = 5;
+  park(run.players[0], 0);
+  assert.equal(run.players[0].airJumps, AIR_JUMPS);
+  const jumps = simulate(run, 1, i => [{ jump: i % 20 === 0, x: i > 30 ? 1 : 0 }]).filter(e => e.type === 'jump');
+  assert.equal(jumps.length, 1 + AIR_JUMPS);
+  assert.ok(jumps.slice(1).every(e => e.air));
+
+  const ledge = twoRun();
+  ledge.players[1].out = 5;
+  const main = ledge.stage.platforms.find(p => p.solid);
+  park(ledge.players[0], main.x2 + .6, main.y - 1);
+  Object.assign(ledge.players[0], { ground: false, vy: -1, airJumps: 0 });
+  const events = simulate(ledge, .4, () => [{ x: -1 }]);
+  assert.ok(events.some(e => e.type === 'ledge'));
+  assert.equal(ledge.players[0].on, main);
+  // Not when drifting away from it.
+  const away = twoRun();
+  away.players[1].out = 5;
+  park(away.players[0], main.x2 + .6, main.y - 1);
+  Object.assign(away.players[0], { ground: false, vy: -1, airJumps: 0 });
+  assert.ok(!simulate(away, .4, () => [{ x: 1 }]).some(e => e.type === 'ledge'));
+});
+
+test('the new power-ups: spicy seeds fan out, freeze touch, whirlwind, and a 1-up', () => {
+  const spicy = twoRun();
+  park(spicy.players[0], -3);
+  spicy.players[1].out = 5;
+  givePower(spicy, 0, 'spicy');
+  const shots = simulate(spicy, .3, press({ special: true })).filter(e => e.type === 'shot');
+  assert.equal(shots.length, 3);
+  assert.ok(shots.every(e => e.hot));
+
+  const ice = twoRun();
+  facing(ice);
+  givePower(ice, 0, 'ice');
+  const hit = simulate(ice, .2, press({ hit: true })).find(e => e.type === 'hit');
+  assert.ok(hit.ice);
+  assert.ok(ice.players[1].frozen > 0 && ice.players[1].frozen <= ICE_TIME);
+
+  const whirl = twoRun();
+  park(whirl.players[0], 0);
+  park(whirl.players[1], WHIRL_R * .6);
+  givePower(whirl, 0, 'whirl');
+  const gusts = simulate(whirl, .1, () => [{}, {}]).filter(e => e.type === 'hit' && e.move === 'whirl');
+  assert.equal(gusts.length, 1);
+  assert.ok(whirl.players[1].vx > 0);
+
+  const up = twoRun();
+  up.players[0].lives = 1;
+  givePower(up, 0, 'oneup');
+  assert.equal(up.players[0].lives, 2);
+  givePower(up, 0, 'oneup');
+  givePower(up, 0, 'oneup');
+  assert.equal(up.players[0].lives, LIVES + 1);
+  for (const id of Object.keys(POWERS)) assert.ok(POWERS[id].shout && POWERS[id].icon && POWERS[id].odds > 0, id);
+});
+
+test('the rival buddy guards and throws seeds', () => {
+  let guarded = 0, threw = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const run = makeRun(3, false, false, seed);
+    const events = simulate(run, 20, i => [{ x: Math.sin(i / 50), hit: i % 30 === 0, special: i % 90 === 0 }]);
+    guarded += events.filter(e => e.type === 'guard-up' && e.who === 1).length;
+    threw += events.filter(e => e.type === 'shot' && e.who === 1).length;
+  }
+  assert.ok(guarded > 0, 'guards');
+  assert.ok(threw > 0, 'throws seeds');
 });
