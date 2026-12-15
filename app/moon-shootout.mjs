@@ -6,7 +6,7 @@
  * This file joins them to the app: the start card, the HUD, the bonus-ball questions,
  * learning stars and the result screen.
  */
-import { SHOOTOUT, createShootout, pickSpot, clockText, shotValue, shootoutBoard, shootoutStandings } from '../logic/shootout.mjs?v=court1';
+import { SHOOTOUT, createShootout, pickSpot, clockText, shotValue, shootoutBoard, shootoutStandings, shootoutStats } from '../logic/shootout.mjs?v=court2';
 
 // This file loads on its own when Moon shot starts, so it stays out of the app bundle. The app's own
 // applyRound, mountLunar, esc and sfx come in through use(), so nothing the bundle already has loads twice.
@@ -16,6 +16,20 @@ const $ = s => document.querySelector(s);
 const esc = s => D.esc(s);
 
 const BOARD_KEY = 'sprouts-moon-board';
+
+// Play with a friend (app/moon-friends.mjs) loads only when it is asked for: the 🤝 button or an invite.
+let FM = null, friendsLoad = null;
+const friends = () => (friendsLoad ??= import('./moon-friends.mjs?v=moon-friends1').then(m => (FM = m), err => { friendsLoad = null; throw err; }));
+/** An invite link opens the app on Moon shot with ?room=code. It is read once, then taken off the address. */
+function takeInvite() {
+  const params = new URLSearchParams(location.search);
+  const code = String(params.get('room') || '').trim().toLowerCase();
+  if (!params.has('room')) return null;
+  params.delete('room');
+  const rest = params.toString();
+  try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* keep the address */ }
+  return /^[a-hj-km-np-z2-9]{4}$/.test(code) ? code : '';
+}
 
 export function loadMoonBoard() {
   try {
@@ -44,15 +58,33 @@ function myBest(rt) {
 
 /** The start card: two big buttons (the 2-minute game first) and this player's best score. */
 export function moonReadyBody(rt, g) {
+  if (g.friendLobby && FM) return FM.panelHtml(rt, g);
   const best = myBest(rt);
+  // Friend games are Arcade, like the other games' friend modes: no questions or stars.
+  const friend = g.freePlay ? '<button class="quiet" id="moonFriend" type="button">🤝 Play with a friend</button>' : '';
   return '<div class="moon-ready"><div class="moon-picks">'
     + '<button class="moon-pick moon-go" id="moonTimed" aria-label="Play the 2-minute game"><span class="moon-pic" aria-hidden="true">⏱️</span><b>2:00</b><span>Play</span></button>'
     + '<button class="moon-pick" id="moonPractice" aria-label="Practice with no clock"><span class="moon-pic" aria-hidden="true">🏀</span><b>Practice</b><span>No clock</span></button>'
-    + `</div>${best ? `<p class="moon-best"><span aria-hidden="true">🏆</span> Best <b>${best}</b></p>` : ''}</div>`;
+    + `</div>${best ? `<p class="moon-best"><span aria-hidden="true">🏆</span> Best <b>${best}</b></p>` : ''}${friend}<p class="hint" id="moonFriendNote" hidden></p></div>`;
 }
 
 /** Wire the start card buttons. Each choice reloads the round in that way of playing. */
 export function wireMoonReady(rt, g) {
+  if (g.friendLobby && FM) { FM.wirePanel(rt, g, D); return; }
+  const invite = takeInvite();
+  const openFriends = join => friends().then(m => m.openFriends(rt, g, D, { join }), () => {
+    const note = $('#moonFriendNote');
+    if (note && rt.game === g) { note.hidden = false; note.textContent = 'Play with a friend did not load. Try again.'; }
+  });
+  if ($('#moonFriend')) $('#moonFriend').onclick = () => { if (rt.game === g) openFriends(''); };
+  if (invite != null && rt.game === g) {
+    if (g.freePlay && invite) { openFriends(invite); return; }
+    const note = $('#moonFriendNote');
+    if (note) {
+      note.hidden = false;
+      note.textContent = invite ? 'A friend invited you. Turn on Arcade play in the grown-up corner to play with a friend.' : 'That invite link is not complete. Ask your friend for the room code.';
+    }
+  }
   const pick = how => () => {
     if (rt.game !== g) return;
     g.shootout = how;
@@ -73,6 +105,10 @@ export function stopMoonShootout(rt) {
 /** Start (or restart after a remount) the shootout on the court in #arcade. */
 export function startMoonShootout(rt, g) {
   stopMoonShootout(rt);
+  if (g.shootout === 'friend') {
+    friends().then(m => { if (rt.game === g) m.startFriendCourt(rt, g, D); }, () => {});
+    return;
+  }
   const timed = g.shootout === 'timed';
   g.run ??= createShootout({ ask: !g.freePlay, seconds: timed ? SHOOTOUT.seconds : 0 });
   g.best ??= myBest(rt);
@@ -280,9 +316,10 @@ export function finishMoonShootout(rt, g, { stopped = false } = {}) {
   }
   rt.save();
   const title = timed ? `You scored ${s.score}!` : stopped ? `Practice: ${s.score} points.` : `You scored ${s.score}!`;
-  const shots = `${s.makes} of ${s.shots} ${s.shots === 1 ? 'shot' : 'shots'} went in. Longest run: ${s.bestStreak} in a row.`;
+  // The stat card: one shooter against the clock, so it is the player's own numbers, one row each.
+  const shots = `<ul class="race-board moon-stats" aria-label="Your shots">${shootoutStats(s).map(row => `<li><span><span aria-hidden="true">${esc(row.icon)}</span> ${esc(row.label)}</span><span>${esc(row.value)}</span></li>`).join('')}</ul>`;
   const stars = asked > 0 ? `<p>Questions: ${right} of ${asked} right.</p><p class="hint">+${asked} learning stars</p>` : '';
-  $('#app').innerHTML = `<section class="playarea"><div class="result-star" aria-hidden="true">🌙</div><h1>${esc(title)}</h1><p>${esc(shots)}</p>${mark ? `<p>${esc(mark)}</p>` : ''}${stars}${board}${rt.starGardenHtml()}<button class="primary" id="again">${timed ? 'Shoot again' : 'Start the shootout'}</button> <button class="quiet" id="all">Choose a game</button></section>`;
+  $('#app').innerHTML = `<section class="playarea"><div class="result-star" aria-hidden="true">🌙</div><h1>${esc(title)}</h1>${shots}${mark ? `<p>${esc(mark)}</p>` : ''}${stars}${board}${rt.starGardenHtml()}<button class="primary" id="again">${timed ? 'Shoot again' : 'Start the shootout'}</button> <button class="quiet" id="all">Choose a game</button></section>`;
   $('#again').onclick = () => {
     // Straight into a new 2-minute round, past the start card.
     rt.moonNext = 'timed';

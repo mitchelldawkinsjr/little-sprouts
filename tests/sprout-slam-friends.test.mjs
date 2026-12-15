@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GROUP, MAX_GROUP_BYTES, groupCapacity, makeGroupRoom, readGroup } from '../lib/group-room.mjs';
-import { HOOP_X, botInput, makeRun, step } from '../sidecars/sprout-slam/logic.mjs';
+import { HOOP_X, STAT_KEYS, botInput, makeRun, slamStats, step } from '../sidecars/sprout-slam/logic.mjs';
 import {
-  MAX_EVENTS, MAX_SEEDS, mirrorEvent, mirrorSnapshot, packEvents, packSlamSnapshot, readEvents, readSlamInput,
+  MAX_EVENTS, MAX_SEEDS, mirrorEvent, mirrorOver, mirrorSnapshot, packEvents, packSlamSnapshot, packSlamStats, readEvents, readSlamInput,
   readSlamOver, readSlamSnapshot, readSlamStart,
 } from '../sidecars/sprout-slam/friends.mjs';
 import { sidecarGame } from '../lib/sidecar.js';
@@ -226,7 +226,7 @@ test('Guest controls, starts, and the final score are checked', () => {
   assert.equal(readSlamInput({ t: 'input', x: 0 }), null);
   assert.deepEqual(readSlamStart({ t: 'start', mode: 3, seed: 0 }), { mode: 3, seed: 0 });
   assert.equal(readSlamStart({ t: 'start', mode: 0, seed: 1 }), null);
-  assert.deepEqual(readSlamOver({ t: 'over', winner: 1, score: [8, 11] }), { winner: 1, score: [8, 11] });
+  assert.deepEqual(readSlamOver({ t: 'over', winner: 1, score: [8, 11] }), { winner: 1, score: [8, 11], stats: null }, 'a host with no stats');
   assert.equal(readSlamOver({ t: 'over', winner: 1, score: [8] }), null);
   assert.equal(readSlamOver({ t: 'over', winner: -1, score: [8, 11] }), null);
 });
@@ -259,9 +259,54 @@ test('The page and the shelf offer play with a friend in Arcade', () => {
     'friend-copy', 'friend-roster', 'friend-host', 'friend-wifi-host', 'friend-wifi-join', 'friend-wifi-add', 'friend-code-row',
     'friend-code', 'friend-join', 'friend-start', 'friend-back']) assert.match(html, new RegExp('id="' + id + '"'), id);
   const game = readFileSync(new URL('sidecars/sprout-slam/game.mjs', root), 'utf8');
-  assert.match(game, /from '\.\/friends\.mjs\?v=2'/);
+  assert.match(game, /from '\.\/friends\.mjs\?v=3'/);
   for (const id of [...game.matchAll(/\$\('([\w-]+)'\)/g)].map(m => m[1])) assert.match(html, new RegExp('id="' + id + '"'), 'the page has #' + id);
   const spec = sidecarGame('sprout-slam');
   assert.match(spec.arcade, /another device/);
   assert.match(spec.howTo, /Play with a friend/);
+});
+
+test('The final message carries both stat cards, small and checked, and the guest sees its own first', () => {
+  const run = makeRun(2, false, false, 17);
+  run.freeze = 0;
+  for (let i = 0; i < 120 * 180 && !run.done; i++) step(run, 1 / 120, [botInput(run, 0, 1 / 120)]);
+  assert.ok(run.done);
+  const stats = slamStats(run);
+  const over = { t: 'over', winner: run.winner, score: run.score.slice(), stats: packSlamStats(stats) };
+  assert.equal(over.stats[0].length, STAT_KEYS.length);
+  assert.ok(JSON.stringify(over).length < 200, 'the message stays small: ' + JSON.stringify(over).length);
+  // It goes through the room like any other message.
+  const back = readSlamOver(JSON.parse(wire(over)).data);
+  assert.deepEqual(back.stats, stats);
+  const mine = mirrorOver(back);
+  assert.equal(mine.winner, 1 - run.winner);
+  assert.deepEqual(mine.score, [run.score[1], run.score[0]]);
+  assert.deepEqual(mine.stats, [stats[1], stats[0]], 'the guest is buddy 0 on its own screen');
+  assert.equal(mirrorOver({ winner: 0, score: [3, 1], stats: null }).stats, null);
+  // Wild numbers from the game are kept inside the limits before they are sent.
+  const packed = packSlamStats([{ ...stats[0], steals: 1e6, made: -3, tries: 2.6 }, stats[1]]);
+  assert.equal(packed[0][STAT_KEYS.indexOf('steals')], 999);
+  assert.equal(packed[0][STAT_KEYS.indexOf('made')], 0);
+  assert.equal(packed[0][STAT_KEYS.indexOf('tries')], 3);
+  // Anything else is refused.
+  const good = over.stats;
+  const row = good[0];
+  for (const bad of [
+    [row], [row, row, row], 'stats', [row, row.slice(1)], [row, [...row, 0]],
+    [row, row.map((n, i) => (i === 2 ? 1000 : n))], [row, row.map((n, i) => (i === 2 ? -1 : n))],
+    [row, row.map((n, i) => (i === 2 ? 1.5 : n))], [row, row.map((n, i) => (i === 2 ? '3' : n))],
+    // More baskets made than tried can't happen.
+    [row, STAT_KEYS.map(k => (k === 'made' ? 5 : k === 'tries' ? 4 : 0))],
+  ]) assert.equal(readSlamOver({ ...over, stats: bad }), null, JSON.stringify(bad));
+});
+
+test('Both screens build the stat card from the same numbers', () => {
+  const game = readFileSync(new URL('sidecars/sprout-slam/game.mjs', root), 'utf8');
+  assert.match(game, /friend\.send\('over', \{[^}]*stats: packSlamStats\(stats\)/);
+  assert.match(game, /function gameOver\(stats = slamStats\(run\)\)/);
+  assert.match(game, /gameOver\(mine\.stats\)/);
+  const html = readFileSync(new URL('sidecars/sprout-slam/index.html', root), 'utf8');
+  assert.match(html, /<section id="versus"[^>]*hidden><\/section>\s*<div class="actions">/, 'the card sits above the end screen buttons');
+  const css = readFileSync(new URL('sidecars/sprout-slam/slam.css', root), 'utf8');
+  assert.match(css, /prefers-reduced-motion:reduce\)\{\.vs-row\{animation:none\}/);
 });

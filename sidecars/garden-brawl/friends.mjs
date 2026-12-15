@@ -4,7 +4,7 @@
 // Friend matches are Arcade: no questions or stars, and gifts open as soon as they are grabbed.
 import { GROUP, roomCode } from '../../lib/group-room.mjs?v=tag-friends1';
 import { relayGroup, localHost, localGuest } from '../../lib/group-transport.mjs?v=tag-friends1';
-import { AIR_JUMPS, FEATHER_JUMPS, GUARD_MAX, LIVES, MOVES, POWERS, ROUNDS_TO_WIN, ROUND_SECONDS } from './logic.mjs?v=2';
+import { AIR_JUMPS, FEATHER_JUMPS, GUARD_MAX, LIVES, MOVES, POWERS, ROUNDS_TO_WIN, ROUND_SECONDS, STAT_KEYS, STAT_MAX } from './logic.mjs?v=3';
 
 export { roomCode };
 export const GAME = 'garden-brawl';
@@ -123,11 +123,34 @@ export function readBrawlNext(value) {
   if (value?.t !== 'next' || !Number.isInteger(value.round) || value.round < 1 || value.round > MAX_ROUND) return null;
   return { round: value.round };
 }
-/** The match is over: who won, the rounds each won, and how many times each bopped the other off. */
+/** Both buddies' stat card numbers (logic.mjs brawlStats) as two short rows of whole numbers.
+ * The rounds won travel in the message's own wins. */
+export function packBrawlStats(stats) {
+  return stats.map(s => STAT_KEYS.map(k => Math.round(clamp(s[k], 0, STAT_MAX[k]))));
+}
+function readStatRow(row) {
+  if (!Array.isArray(row) || row.length !== STAT_KEYS.length ||
+      !row.every((n, i) => Number.isInteger(n) && n >= 0 && n <= STAT_MAX[STAT_KEYS[i]])) return null;
+  return Object.fromEntries(STAT_KEYS.map((k, i) => [k, row[i]]));
+}
+/** The match is over: who won, the rounds each won, how many times each bopped the other off,
+ * and the stat card's numbers (null from a host that sends none), all in the host's seats. */
 export function readBrawlOver(value) {
   const pair = (list, top) => Array.isArray(list) && list.length === 2 && list.every(n => Number.isInteger(n) && n >= 0 && n <= top);
   if (value?.t !== 'over' || !flag(value.winner) || !pair(value.wins, ROUNDS_TO_WIN) || !pair(value.kos, 99)) return null;
-  return { winner: value.winner, wins: value.wins, kos: value.kos };
+  let stats = null;
+  if (value.stats !== undefined) {
+    if (!Array.isArray(value.stats) || value.stats.length !== 2) return null;
+    stats = value.stats.map(readStatRow);
+    if (stats.some(s => !s)) return null;
+    stats = stats.map((s, i) => ({ wins: value.wins[i], ...s }));
+  }
+  return { winner: value.winner, wins: value.wins, kos: value.kos, stats };
+}
+/** The final message seen from the guest's side, where the guest is buddy 0. */
+export function mirrorOver(over) {
+  const swap = list => [list[1], list[0]];
+  return { winner: 1 - over.winner, wins: swap(over.wins), kos: swap(over.kos), stats: over.stats ? swap(over.stats) : null };
 }
 
 export function packBrawlSnapshot(run, events = []) {

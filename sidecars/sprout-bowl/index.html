@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#2e7a39">
+  <title>Sprout Bowl · Little Sprouts</title>
+  <link rel="stylesheet" href="/lib/game-touch.css?v=1">
+  <link rel="stylesheet" href="./bowl.css?v=2">
+</head>
+<body data-game-touch-canvas>
+  <h1>Sprout Bowl</h1>
+  <p class="sub">Sprouts vs Beetles · two halves · offense and defense</p>
+  <main id="game" aria-label="Sprout Bowl">
+    <div id="hud">
+      <div class="team" id="tS"><span>Sprouts</span><b id="sS">0</b></div>
+      <div id="clock" role="timer" aria-label="Clock">2:00</div>
+      <div class="team" id="tB"><b id="sB">0</b><span>Beetles</span></div>
+      <div id="dd" aria-live="polite">1st half · kickoff</div>
+    </div>
+    <div id="field">
+      <canvas id="cv" tabindex="0" aria-label="Sprout Bowl. Green sprout helmets play football against purple beetle helmets on a garden field."></canvas>
+      <div id="banner" role="status"></div>
+      <button id="pause" class="icon-btn" type="button" data-game-touch aria-label="Pause" hidden>Ⅱ</button>
+      <button id="mute" class="icon-btn" type="button">Sound on</button>
+      <div id="pick" data-pad-menu data-touch-ignore><p id="pickT">Pick a play</p><div id="cards"></div></div>
+    </div>
+    <div id="card" class="overlay" data-pad-menu data-touch-ignore><div class="box" id="box" role="dialog" aria-modal="true" aria-labelledby="box-title"></div></div>
+    <div id="paused" class="overlay" data-pad-menu data-touch-ignore>
+      <div class="box" role="dialog" aria-modal="true" aria-labelledby="paused-title">
+        <h2 id="paused-title">Paused</h2>
+        <p>The clock is stopped.</p>
+        <div class="actions"><button id="resume" class="btn" type="button" data-pad-back>Keep playing</button><button id="quit" class="btn soft" type="button" hidden>Leave game</button></div>
+      </div>
+    </div>
+    <div id="friend-room" class="overlay" data-pad-menu data-touch-ignore>
+      <div class="box" role="dialog" aria-modal="true" aria-labelledby="friend-title">
+        <h2 id="friend-title">Play with a friend</h2>
+        <p>Play a friend on another phone, tablet or computer. You play the Sprouts if you start the room; your friend plays the Beetles. No questions or stars in friend games.</p>
+        <p id="friend-status" role="status">Start a room, or type a room code to join.</p>
+        <p id="friend-code-show" hidden></p>
+        <p id="friend-invite-row" hidden><a id="friend-invite" target="_blank" rel="noopener">Invite link</a>
+          <button id="friend-copy" class="btn soft" type="button">Copy link</button></p>
+        <p id="friend-roster" aria-live="polite"></p>
+        <div class="actions" id="friend-setup">
+          <button id="friend-host" class="btn" type="button">🌍 Start room</button>
+          <button id="friend-wifi-host" class="btn soft" type="button">📶 Host on same Wi-Fi</button>
+          <button id="friend-wifi-join" class="btn soft" type="button">📶 Join on same Wi-Fi</button>
+          <button id="friend-wifi-add" class="btn soft" type="button" hidden>Add friend on Wi-Fi</button>
+        </div>
+        <div class="actions" id="friend-code-row">
+          <label for="friend-code">Room code</label>
+          <input id="friend-code" maxlength="4" autocomplete="off" autocapitalize="none" aria-label="Four letter room code">
+          <button id="friend-join" class="btn soft" type="button">Join room</button>
+        </div>
+        <div class="actions">
+          <button id="friend-start" class="btn" type="button" hidden>Kick off</button>
+          <button id="friend-back" class="btn soft" type="button" data-pad-back>Back</button>
+        </div>
+      </div>
+    </div>
+  </main>
+  <p class="note">Offense: tap a receiver to throw (or press 1, 2, 3, or Space for the most open one), then drag or use the arrow keys to dodge. Defense: tap, drag or use the arrow keys to move your gold sprout. P or Escape pauses. Play with a friend: one of you taps Start room and shares the code or link; the other types the code and taps Join room. On the same Wi-Fi, one taps Host and the other taps Join.</p>
+  <script type="module" src="./game.mjs?v=2"></script>
+</body>
+</html>

@@ -80,7 +80,7 @@ import {
   sidecarGame,
   sidecarIsBuilt,
   stopSidecar
-} from '../lib/sidecar.js?v=power9-slam2-keys1-fit1';
+} from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1-fit1';
 import {
   SHELF_META,
   shelfOf as shelfIdOf,
@@ -98,14 +98,21 @@ import {
   discoveryHtml,
   starGardenHtml as gardenHtml,
   homePageHtml
-} from '../lib/home-ui.mjs?v=rivals1-new1-loop1';
-import { orderGames, rememberGame } from '../lib/game-discovery.mjs?v=home2';
+} from '../lib/home-ui.mjs?v=rivals1-bowl1-new1-loop1';
+import { orderGames, rememberGame } from '../lib/game-discovery.mjs?v=home3';
 import { masteryStars } from '../logic/rewards.mjs?v=loop1';
 import { wornGear } from '../logic/shop.mjs?v=shop3';
 import { $, esc } from './runtime.mjs?v=lean-r2';
 import { ARCADE } from './arcade-modes.mjs?v=aviator1';
 import { bossName, readBoss } from '../lib/boss-design.mjs';
 import { trackGame } from '../lib/gtm.mjs?v=gtm1';
+
+// A game's spoken line for a right answer: short plain words only, never markup.
+function cheerLine(text) {
+  if (typeof text !== 'string') return '';
+  const line = text.replace(/\s+/g, ' ').trim().slice(0, 60);
+  return /^[\p{L}\p{N} !?.,'’-]+$/u.test(line) ? line : '';
+}
 
 const words = list => new Set(list.split(' '));
 const SCREEN = words('catch lanes');
@@ -399,7 +406,7 @@ export function registerMounts(rt) {
   // are needed, like Garden chase's 3D view, so the app bundle stays inside its size budget. Both are in
   // the offline pack like every game file.
   function loadMoon() {
-    rt.moonMod ??= Promise.all([import('./moon-shootout.mjs?v=court1'), import('../games/lunar.js?v=moon-court1')])
+    rt.moonMod ??= Promise.all([import('./moon-shootout.mjs?v=court3'), import('../games/lunar.js?v=moon-court1')])
       .then(([m, court]) => { m.use({ applyRound, mountLunar: court.mountLunar, esc, sfx }); return m; });
     rt.moonMod.catch(() => { rt.moonMod = null; });
     return rt.moonMod;
@@ -1506,7 +1513,9 @@ export function registerMounts(rt) {
             if (feedback) feedback.textContent = info.label.slice(0, 160);
           }
         },
-        onShow() {
+        onShow(data) {
+          // The game names the reward for a right answer ("Yes! Bubble!"); round.mjs says it instead of a fixed line.
+          if (rt.game) rt.game.cheer = cheerLine(data?.cheer);
           // Arcade picture rounds: the goal was said at the start; don't stop play to read it each time.
           if (rt.game?.freePlay && side.arcadeVia === 'pictures') return;
           // Garden gulp and Garden dash keep moving while the question is read, so just say it.
