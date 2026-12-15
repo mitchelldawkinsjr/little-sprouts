@@ -54,14 +54,14 @@ import { mountPlanet, stopPlanet } from '../games/planet.js?v=sky-rocks2-sfx1';
 import { mountPuzzle, stopPuzzle } from '../games/puzzle.js?v=puzzle-glass-sfx1';
 import { mountMatch, stopMatch } from '../games/match.js?v=pair-match2-sfx1';
 import { mountChase, stopChase } from '../games/chase.js?v=gear2-sfx1-boss1-3d4';
-import { mountHop, stopHop } from '../games/hop.js?v=gear2-sfx1';
+import { mountHop, stopHop } from '../games/hop.js?v=gear2-sfx1-big1';
 import { mountToast, stopToast } from '../games/toast.js?v=ask-first-r2-sfx1';
-import { mountGlide, stopGlide } from '../games/glide.js?v=boom1-ask1';
+import { mountGlide, stopGlide } from '../games/glide.js?v=boom1-ask1-card1';
 import { mountCity, stopCity } from '../games/city.js?v=low-end1-sfx1';
 import { mountAisle, stopAisle } from '../games/aisle.js?v=gear2-sfx1-h1';
 import { mountLily, stopLily } from '../games/lily.js?v=gear2-sfx1';
 import { mountBust, stopBust } from '../games/bust.js?v=ghost-same2-r2-sfx1';
-import { mountMole, stopMole } from '../games/mole.js?v=mole-pop3-sfx1';
+import { mountMole, stopMole } from '../games/mole.js?v=mole-pop3-sfx1-sky1';
 import { mountCube, stopCube } from '../games/cube.js?v=gear2-sfx1';
 import { mountStack, stopStack } from '../games/stack.js?v=stack-words-r2-sfx1';
 import { mountLamp, stopLamp } from '../games/lamp.js?v=lamp-r2-sfx1';
@@ -70,7 +70,7 @@ import { mountSort, stopSort } from '../games/sort.js?v=sort-roll-sfx1';
 import { mountMerge, stopMerge } from '../games/merge.js?v=goo-jar2-sfx1';
 import { mountCrayon, stopCrayon } from '../games/crayon.js?v=crayon-more-sfx1';
 import { mountMarble, stopMarble } from '../games/marble.js?v=gear2-sfx1';
-import { mountBridge, stopBridge } from '../games/bridge.js?v=gear2-sfx1';
+import { mountBridge, stopBridge } from '../games/bridge.js?v=gear2-sfx1-look1';
 import { mountMaze, stopMaze } from '../games/maze.js?v=gear2-sfx1';
 import {
   lessonMission,
@@ -80,7 +80,7 @@ import {
   sidecarGame,
   sidecarIsBuilt,
   stopSidecar
-} from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1';
+} from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1-fit1';
 import {
   SHELF_META,
   shelfOf as shelfIdOf,
@@ -98,8 +98,9 @@ import {
   discoveryHtml,
   starGardenHtml as gardenHtml,
   homePageHtml
-} from '../lib/home-ui.mjs?v=rivals1-bowl1';
+} from '../lib/home-ui.mjs?v=rivals1-bowl1-new1-loop1';
 import { orderGames, rememberGame } from '../lib/game-discovery.mjs?v=home3';
+import { masteryStars } from '../logic/rewards.mjs?v=loop1';
 import { wornGear } from '../logic/shop.mjs?v=shop3';
 import { $, esc } from './runtime.mjs?v=lean-r2';
 import { ARCADE } from './arcade-modes.mjs?v=aviator1';
@@ -386,6 +387,7 @@ export function registerMounts(rt) {
       stageLabel: stageLabel(rt.band()),
       level: rt.skillLevel(gid),
       state: arcade && !free ? 'Asks questions' : skillState(rt.record(gid)),
+      mastery: free ? -1 : masteryStars(rt.record(gid)),
       esc
     };
   }
@@ -725,7 +727,8 @@ export function registerMounts(rt) {
       shelfChips: shelfChipsHtml(available, rt.homeShelf),
       shelfPanel: rt.homeShelf === 'featured' ? '' : shelfPanel(available, rt.homeShelf, next?.[0]),
       howWePlay: howWePlay(rt.homeHowOpen),
-      starGarden: starGardenHtml(true),
+      starGarden: starGardenHtml(true) + rt.stickerBookHtml(),
+      streakChip: rt.streakChip(),
       note,
       storageOK: rt.storageOK
     });
@@ -837,6 +840,7 @@ export function registerMounts(rt) {
     rt.releaseListen();
     rt.stopSpeech();
     clearTimers('rocket', 'lane', 'hook', 'sky', 'planet', 'match', 'learn', 'bridge', 'chase', 'hop', 'toast', 'glide', 'city', 'lily', 'bust', 'mole', 'cube', 'stack', 'lamp', 'rally', 'verse');
+    rt.notePlayDay();
     const learner = rt.p();
     learner.recentGames = rememberGame(learner, mode);
     learner.lastPlayed = mode;

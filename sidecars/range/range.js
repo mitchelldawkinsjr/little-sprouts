@@ -628,7 +628,8 @@ function resize() {
   const width = Math.max(1, view.clientWidth);
   const height = Math.max(1, view.clientHeight);
   camera.aspect = width / height;
-  camera.fov = width < height ? 72 : 60;
+  // The field of view is vertical: on a tall phone widen it (up to 100 degrees) so all three boards fit.
+  camera.fov = camera.aspect >= 4 / 3 ? 60 : Math.min(100, Math.atan(Math.tan(Math.PI / 6) * (4 / 3) / camera.aspect) * 360 / Math.PI);
   camera.updateProjectionMatrix();
   renderer.setSize(width, height);
 }

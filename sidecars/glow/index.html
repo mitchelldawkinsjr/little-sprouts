@@ -53,6 +53,8 @@
       #inkbar { width: clamp(48px, 12vw, 120px); height: 12px; border-radius: 6px; background: #0c0e18; overflow: hidden; }
       #inkbar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #fff6dc, var(--gold)); transition: width 80ms linear; }
       @media (max-width: 620px) { #tools { gap: 5px; padding: 6px; } #tools button { min-width: 40px; height: 42px; } #tools .ink { width: 40px; } }
+      /* Narrow phones: eight tools have to fit in about 350px, so Drop is never cut off. */
+      @media (max-width: 430px) { #tools { gap: 3px; } #tools button { min-width: 34px; padding: 0 4px; } #tools .ink { width: 34px; } #inkbar { width: 28px; } #drop { padding: 0 9px !important; font-size: 14px !important; } }
       #overlay { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; background: radial-gradient(circle at 50% 30%, #1e2440dd, #05060add); padding: 20px; }
       #overlay[hidden] { display: none; }
       .card { width: min(460px, 100%); background: #181c30; border-radius: 22px; padding: 22px 22px 18px; box-shadow: 0 0 60px #ffd36b22; border: 1px solid #ffffff14; }

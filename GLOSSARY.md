@@ -17,3 +17,10 @@ worn gear.
 **Boss** — the creature a learner builds by picking a head, body, legs, color, eyes,
 topper, and size. The same design can chase the garden buddy in Boss Chase or Ink Trail.
 Saved in this browser as `sprouts-boss-v1` (`lib/boss-design.mjs`). It is never the player.
+
+**Reward loop** — what a learner gets around a round besides learning stars
+(`logic/rewards.mjs`, `app/rewards.mjs`): one bonus star for a **perfect round** (five or
+more questions, all right on the first try), a **play streak** (days in a row with a game
+started; a missed day restarts it at 1 with no penalty), **stickers** in the home
+**sticker book**, the sprout's growth bar in the star garden, and three **mastery stars**
+on each game card. Saved on the profile as `perfect`, `streak`, and `stickers`.

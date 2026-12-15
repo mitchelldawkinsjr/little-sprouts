@@ -380,23 +380,28 @@ export function mountMole(root, { board = {}, reduced, nextQuestion, onPrompt, o
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(view.dpr * view.scale, 0, 0, view.dpr * view.scale, view.dpr * view.ox, view.dpr * view.oy);
+    // The scene is letterboxed into the stage, so paint the sky and grass past its edges.
+    const padX = view.ox / view.scale + 1;
+    const padY = view.oy / view.scale + 1;
     ctx.fillStyle = '#b7ddf2';
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillRect(-padX, -padY, VIEW_W + padX * 2, VIEW_H + padY * 2);
     ctx.fillStyle = '#fffaf3';
-    ctx.beginPath();
-    ctx.ellipse(90, 78, 36, 16, 0, 0, Math.PI * 2);
-    ctx.ellipse(120, 84, 28, 14, 0, 0, Math.PI * 2);
-    ctx.ellipse(390, 64, 40, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
+    for (const [cx, cy, rx, ry] of [[90, 78, 36, 16], [120, 84, 28, 14], [390, 64, 40, 16]]) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#8fbe62';
     ctx.beginPath();
-    ctx.moveTo(0, 210);
+    ctx.moveTo(-padX, 210);
+    ctx.lineTo(0, 210);
     ctx.quadraticCurveTo(VIEW_W / 2, 150, VIEW_W, 220);
-    ctx.lineTo(VIEW_W, VIEW_H);
-    ctx.lineTo(0, VIEW_H);
+    ctx.lineTo(VIEW_W + padX, 220);
+    ctx.lineTo(VIEW_W + padX, VIEW_H + padY);
+    ctx.lineTo(-padX, VIEW_H + padY);
     ctx.fill();
     ctx.fillStyle = '#6fa34a';
-    ctx.fillRect(0, 390, VIEW_W, VIEW_H - 390);
+    ctx.fillRect(-padX, 390, VIEW_W + padX * 2, VIEW_H - 390 + padY);
     flowers.forEach(flower => {
       ctx.fillStyle = '#3e7a32';
       ctx.fillRect(flower.x - 2, flower.y, 4, 16);

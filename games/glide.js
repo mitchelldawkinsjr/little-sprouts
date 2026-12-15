@@ -841,7 +841,12 @@ function begin(THREE, stage, session, { reduced, onScore, nextQuestion, onPrompt
     const line = mode === 'title'
       ? 'Move and the plane follows. Miss the hills and storms.'
       : lives <= 0 ? `Out of hearts. ${gemCount}.` : `The fuel ran out. ${gemCount}.`;
-    ctx.fillText(line, width / 2, cardY + 66);
+    // The title line is wider than the card: break it after the first sentence.
+    const cut = line.indexOf('. ');
+    if (ctx.measureText(line).width > cardW - 24 && cut > 0) {
+      ctx.fillText(line.slice(0, cut + 1), width / 2, cardY + 62);
+      ctx.fillText(line.slice(cut + 2), width / 2, cardY + 82);
+    } else ctx.fillText(line, width / 2, cardY + 66);
     const by = cardY + cardH - 46;
     ctx.beginPath();
     ctx.arc(width / 2, by, 26, 0, TAU);

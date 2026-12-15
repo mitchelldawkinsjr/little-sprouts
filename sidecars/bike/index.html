@@ -11,6 +11,10 @@
   html, body { height: 100%; background: #0c0e14; overflow: hidden; font-family: 'Trebuchet MS', 'Segoe UI', Arial, sans-serif; }
   #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
   canvas { background: #0c0e14; touch-action: none; box-shadow: 0 10px 60px rgba(0,0,0,.7); }
+  /* A tall phone leaves the 16:9 trail small: say that turning the phone gives a bigger ride. */
+  #turn-hint { display: none; position: fixed; left: 50%; top: 12%; transform: translateX(-50%); z-index: 5; width: max-content; max-width: 90%; padding: 10px 16px; border-radius: 14px; background: #171d24; color: #ffd34d; font-size: 17px; font-weight: 700; text-align: center; pointer-events: none; }
+  #turn-hint span { display: block; font-size: 34px; line-height: 1.1; }
+  @media (orientation: portrait) and (max-aspect-ratio: 3/4) { #turn-hint { display: block; } }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #ffd34d; font-size: 22px; letter-spacing: 2px; }
   #results { position: fixed; inset: 0; display: grid; place-items: center; overflow: auto; padding: 12px; background: rgba(8,10,16,.78); color: #fff; text-align: center; }
   #results[hidden] { display: none; }
@@ -54,6 +58,7 @@
 </head>
 <body data-game-touch-canvas>
 <div id="stage"><canvas id="game" width="1280" height="720"></canvas></div>
+<p id="turn-hint"><span aria-hidden="true">📱↻</span>Turn your phone sideways for a bigger ride</p>
 <div id="loading">LOADING…</div>
 <section id="results" aria-labelledby="result-title" data-pad-menu hidden>
   <div class="ride-result">

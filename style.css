@@ -259,12 +259,12 @@ body:has(.playtop) .match-play{flex:1;min-height:0;width:100%;max-width:640px;ma
 body:has(.playtop) .race-play,body:has(.playtop) .arcade.racer,body:has(.playtop) .rocket-play,body:has(.playtop) .sky-play,body:has(.playtop) .planet-play,body:has(.playtop) .marble-play,body:has(.playtop) .bridge-play,body:has(.playtop) .maze-play,body:has(.playtop) .chase-play,body:has(.playtop) .hop-play,body:has(.playtop) .toast-play,body:has(.playtop) .glide-play,body:has(.playtop) .city-play,body:has(.playtop) .aisle-play,body:has(.playtop) .lily-play,body:has(.playtop) .mole-play,body:has(.playtop) .bust-play,body:has(.playtop) .stack-play,body:has(.playtop) .lamp-play,body:has(.playtop) .cube-play,body:has(.playtop) .hoop-play,body:has(.playtop) .light-play{flex:1;min-height:0;width:100%;max-width:none;margin:0;display:flex;flex-direction:column}
 body:has(.playtop) .racer-view,body:has(.playtop) .race-view,body:has(.playtop) .field,body:has(.playtop) .rocket-sky,body:has(.playtop) .pond,body:has(.playtop) .sky,body:has(.playtop) .planet,body:has(.playtop) .marble,body:has(.playtop) .bridge,body:has(.playtop) .maze,body:has(.playtop) .chase,body:has(.playtop) .hop,body:has(.playtop) .toast,body:has(.playtop) .glide,body:has(.playtop) .city,body:has(.playtop) .aisle,body:has(.playtop) .lily,body:has(.playtop) .mole,body:has(.playtop) .bust,body:has(.playtop) .stack,body:has(.playtop) .lamp,body:has(.playtop) .cube,body:has(.playtop) .hoop-play canvas,body:has(.playtop) .light-play canvas{flex:1;height:auto;min-height:140px;max-height:none}
 body:has(.playtop) .steer{margin-top:8px}
-body:has(.playtop) .playarea>.choices{flex:0 1 auto;align-self:stretch;margin:8px auto;max-height:42%;overflow:auto}
+body:has(.playtop) .playarea>.choices{flex:0 1 auto;align-self:stretch;width:100%;margin:8px auto;max-height:42%;overflow:auto}
 body:has(.playtop) .playarea:not(:has(#arcade))>.choices{flex:1;max-height:none}
 body:has(.playtop) .choice{min-height:88px;min-width:112px;flex:1 1 140px;max-width:240px;padding:12px}
 .puzzle-stage{width:min(100%,720px);height:100%;max-height:100%;margin:0 auto;flex:1;min-height:0;display:grid;grid-template-rows:minmax(0,1.35fr) minmax(120px,.72fr);gap:8px;overflow:hidden}
-.puzzle-board{min-width:0;min-height:0;height:100%;display:grid;place-items:center}
-.puzzle-mat{position:relative;aspect-ratio:1;width:auto;height:100%;max-width:100%;max-height:100%}
+.puzzle-board{min-width:0;min-height:0;height:100%;display:grid;place-items:center;container-type:size}
+.puzzle-mat{position:relative;aspect-ratio:1;width:min(100cqw,100cqh);height:auto;max-width:100%;max-height:100%}
 .puzzle-tray{width:100%;height:100%;min-height:0}
 body:has(.playtop) #arcade>.puzzle-stage{display:grid;flex-direction:unset;overflow:hidden;height:100%;max-height:100%}
 .puzzle-mat::before{content:"";position:absolute;inset:6%;border-radius:28px;background:rgba(255,255,255,.62);border:2px dashed #c9d7c4}
@@ -1054,7 +1054,7 @@ footer .credit-link{color:var(--g-primary)}
 /* footer */
 footer{gap:16px;flex-wrap:wrap}
 .foot-links{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px}
-.foot-links .credit-link{font:600 13px Outfit,system-ui,sans-serif;text-decoration:none;color:var(--g-muted)}
+.foot-links .credit-link{display:inline-flex;align-items:center;font:600 13px Outfit,system-ui,sans-serif;text-decoration:none;color:var(--g-muted)}
 .foot-links .credit-link:hover{color:var(--g-primary)}
 .foot-offline{display:inline-flex;align-items:center;gap:6px;font:600 13px Outfit,system-ui,sans-serif;color:var(--g-muted)}
 .foot-offline i,.foot-offline em{font-style:normal}
@@ -1329,3 +1329,52 @@ body:has(.playtop) .shop2{overflow:visible;min-height:0}
 @media (max-width: 360px) {
   .home2 .gcards { grid-template-columns: minmax(0,1fr); }
 }
+
+/* ===== Reward loop: result celebration, streak, stickers, growth bar, mastery stars ===== */
+.playarea:has(.confetti){position:relative;overflow:hidden}
+.confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+.confetti i{position:absolute;top:-16px;width:10px;height:16px;border-radius:3px;opacity:0;animation:confetti-fall 2.6s cubic-bezier(.3,.6,.5,1) forwards}
+.confetti i:nth-child(3n){width:12px;height:12px;border-radius:50%}
+@keyframes confetti-fall{0%{opacity:1;transform:translate(0,0) rotate(0)}85%{opacity:1}100%{opacity:0;transform:translate(var(--drift,0),620px) rotate(var(--spin,360deg))}}
+.playarea:has(.rewards)>*:not(.confetti){position:relative;z-index:1}
+.result-star{display:inline-block;animation:result-pop .7s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes result-pop{0%{transform:scale(.2) rotate(-25deg);opacity:0}100%{transform:scale(1) rotate(0);opacity:1}}
+.dots span.on{animation:dot-pop .45s cubic-bezier(.2,1.6,.4,1) both}
+.dots span.on:nth-child(2){animation-delay:.08s}.dots span.on:nth-child(3){animation-delay:.16s}.dots span.on:nth-child(4){animation-delay:.24s}.dots span.on:nth-child(5){animation-delay:.32s}.dots span.on:nth-child(n+6){animation-delay:.4s}
+@keyframes dot-pop{0%{transform:scale(0)}100%{transform:scale(1)}}
+.star-count{display:inline-flex;align-items:center;gap:8px;margin:4px 0 10px;padding:8px 18px;border-radius:999px;background:#fff3d7;color:#4a3500;font:700 18px Outfit,system-ui,sans-serif}
+.rewards{display:flex;flex-direction:column;align-items:center;gap:8px;margin:6px auto 18px;max-width:520px}
+.rewards:empty{display:none}
+.reward-line{margin:0;padding:8px 16px;border-radius:14px;font:700 16px Outfit,system-ui,sans-serif;line-height:1.3}
+.reward-line.gold{background:#ffe9a8;color:#4a3500}
+.reward-line.leaf{background:#d9f0c8;color:#173d1f}
+.reward-line.water{background:#d8ecf8;color:#0f3a55}
+.reward-stickers{display:flex;flex-direction:column;align-items:center;gap:6px}
+.reward-stickers small{color:#5b4a00;letter-spacing:.12em}
+.reward-stickers>div{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.reward-shop{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:8px 18px;border-radius:999px;background:#fff;border:2px solid #e3d9b6;color:var(--ink);font:600 15px Outfit,system-ui,sans-serif;text-align:left}
+.reward-shop.ready{background:#ffdf96;border-color:#e0b64a;animation:shop-nudge 1.6s ease-in-out 1s 2}
+.reward-shop:hover{border-color:#c9a53a}
+@keyframes shop-nudge{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+.sticker{display:inline-flex;flex-direction:column;align-items:center;gap:2px;list-style:none;padding:10px 8px;border-radius:16px;background:#f1f0ea;border:2px dashed #d5d3c8;color:#6b6f66;text-align:center;min-width:96px}
+.sticker i{font-style:normal;font-size:34px;line-height:1.1;filter:grayscale(1);opacity:.45}
+.sticker b{font:700 13px Outfit,system-ui,sans-serif}
+.sticker small{font-size:11px;font-weight:500;letter-spacing:0;line-height:1.25}
+.sticker.on{background:#fff6df;border:2px solid #f0cf6f;color:var(--ink)}
+.sticker.on i{filter:none;opacity:1}
+.sticker.new{animation:result-pop .6s cubic-bezier(.2,1.5,.4,1) .3s both}
+.sticker-book{margin-top:8px}
+.sticker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:0;padding:0}
+.home2 .chip-water{background:#cfe8f7;color:#0f3a55}
+.grow-bar{display:block;width:min(120px,80%);height:8px;margin-top:6px;border-radius:999px;background:#dfe6d6;overflow:hidden}
+.grow-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#8caa6a,#5e9a4a)}
+.grow-note{font-size:11px;font-weight:600;color:#55624f}
+.gcard-stars{display:inline-flex;gap:1px;margin-right:6px;vertical-align:-1px}
+.gcard-stars i{font-style:normal;font-size:13px;color:#d2d6cb}
+.gcard-stars i.on{color:#e9a400}
+/* A right answer pops and throws a few stars; a wrong one just dims, as before. */
+.choice.correct{position:relative;animation:choice-pop .5s cubic-bezier(.2,1.6,.4,1)}
+.choice.correct::after{content:"⭐";position:absolute;top:6px;right:10px;font-size:26px;animation:choice-star .7s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes choice-pop{0%{transform:scale(1)}40%{transform:scale(1.08)}100%{transform:scale(1)}}
+@keyframes choice-star{0%{transform:translateY(16px) scale(0) rotate(-40deg);opacity:0}100%{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.confetti{display:none}.result-star,.dots span.on,.sticker.new,.reward-shop.ready,.choice.correct,.choice.correct::after{animation:none}}
