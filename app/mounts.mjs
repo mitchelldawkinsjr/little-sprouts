@@ -98,8 +98,9 @@ import {
   discoveryHtml,
   starGardenHtml as gardenHtml,
   homePageHtml
-} from '../lib/home-ui.mjs?v=rivals1-new1';
+} from '../lib/home-ui.mjs?v=rivals1-new1-loop1';
 import { orderGames, rememberGame } from '../lib/game-discovery.mjs?v=home2';
+import { masteryStars } from '../logic/rewards.mjs?v=loop1';
 import { wornGear } from '../logic/shop.mjs?v=shop3';
 import { $, esc } from './runtime.mjs?v=lean-r2';
 import { ARCADE } from './arcade-modes.mjs?v=aviator1';
@@ -379,6 +380,7 @@ export function registerMounts(rt) {
       stageLabel: stageLabel(rt.band()),
       level: rt.skillLevel(gid),
       state: arcade && !free ? 'Asks questions' : skillState(rt.record(gid)),
+      mastery: free ? -1 : masteryStars(rt.record(gid)),
       esc
     };
   }
@@ -718,7 +720,8 @@ export function registerMounts(rt) {
       shelfChips: shelfChipsHtml(available, rt.homeShelf),
       shelfPanel: rt.homeShelf === 'featured' ? '' : shelfPanel(available, rt.homeShelf, next?.[0]),
       howWePlay: howWePlay(rt.homeHowOpen),
-      starGarden: starGardenHtml(true),
+      starGarden: starGardenHtml(true) + rt.stickerBookHtml(),
+      streakChip: rt.streakChip(),
       note,
       storageOK: rt.storageOK
     });
@@ -830,6 +833,7 @@ export function registerMounts(rt) {
     rt.releaseListen();
     rt.stopSpeech();
     clearTimers('rocket', 'lane', 'hook', 'sky', 'planet', 'match', 'learn', 'bridge', 'chase', 'hop', 'toast', 'glide', 'city', 'lily', 'bust', 'mole', 'cube', 'stack', 'lamp', 'rally', 'verse');
+    rt.notePlayDay();
     const learner = rt.p();
     learner.recentGames = rememberGame(learner, mode);
     learner.lastPlayed = mode;

@@ -5,10 +5,11 @@ import { knownVoice } from './lib/speech.js?v=offline4';
 import { findBuiltSidecars } from './lib/sidecar.js?v=power9-slam2-keys1-fit1';
 import { rt } from './app/runtime.mjs?v=lean-r2';
 import { registerHelpers } from './app/helpers.mjs?v=audio2-rivals1-big1-bike1-keys1';
-import { registerRound } from './app/round.mjs?v=audio2-fort1-boss1-3d4-big1-bike1-keys1-try1';
+import { registerRound } from './app/round.mjs?v=audio2-fort1-boss1-3d4-big1-bike1-keys1-try1-loop1';
 import { registerMounts } from './app/mounts.mjs?v=audio2-rivals1-boss1-3d4-big1-bike1-gtm1-keys1';
 import { registerParent } from './app/parent.mjs?v=audio1-big1-bike1-keys1';
 import { registerShop } from './app/shop.mjs?v=bloom1';
+import { registerRewards } from './app/rewards.mjs?v=loop1';
 import { registerRouter } from './app/router.mjs?v=shop1';
 import { diagnostic, startDiagnostics } from './lib/diagnostics.mjs';
 
@@ -77,6 +78,7 @@ registerRound(rt);
 registerMounts(rt);
 registerParent(rt);
 registerShop(rt);
+registerRewards(rt);
 registerRouter(rt);
 
 if (named) rt.save();

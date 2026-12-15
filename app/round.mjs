@@ -1877,25 +1877,30 @@ export function registerRound(rt) {
     const rounds = lesson ? lesson.stars : cabinEnd ? (g.cabinAsked | 0) : (g.mode === 'verse' || g.mode === 'clue') && g.deck?.length ? g.deck.length : flightEnd ? (g.flightRights || 5) : blocksEnd ? Math.max(1, g.blockRights || 1) : stageEnd ? Math.max(1, g.index || g.rallyRights || 1) : gulpEnd ? Math.max(1, g.index | 0, g.firstCorrect | 0) : rt.questionCount();
     const bonus = (g.mode === 'verse' || g.mode === 'clue') ? (g.extraStars | 0) : 0;
     const firstRight = cabinEnd ? (g.cabinFirst | 0) : g.firstCorrect;
+    const starsBefore = rt.p().stars - (cabinEnd ? rounds : 0);
     if (!cabinEnd) Object.assign(rt.p(), applyRound(rt.p(), g.mode, g.key, rounds, g.firstCorrect));
     if (bonus) {
       rt.p().stars += bonus;
       rt.p().earned = (rt.p().earned | 0) + bonus;
     }
     rt.save();
+    // The reward loop: a bonus star for a perfect plain round, the streak, new stickers, and the shop goal.
+    const plain = !(lesson || cabinEnd || flightEnd || blocksEnd || stageEnd || gulpEnd || g.mode === 'verse' || g.mode === 'clue');
+    const reward = rt.roundRewards({ rounds: plain ? rounds : 0, firstRight, starsBefore });
     const dots = Array.from({ length: rounds }, (_, i) => `<span class="${i < firstRight ? 'on' : ''}"></span>`).join('');
     const played = cabinEnd && g.mode !== 'cabin' ? (rounds === 1 ? 'You answered 1 question.' : `You answered ${rounds} questions.`) : cabinEnd && !rounds ? 'The raccoons got the snacks!' : rounds === 1 ? 'You played 1 question.' : `You played ${rounds}.`;
     const heading = lesson ? 'Mission complete!' : flightEnd ? (detail === 'crash' ? 'Game over.' : 'You flew for 2 minutes.') : stageEnd ? 'You finished the stage.' : played;
     const firstTry = `Right on the first try: ${firstRight} of ${rounds}`;
     const note = lesson ? firstTry : flightEnd && detail === 'crash' ? 'The glider hit the ground.' : stageEnd ? `${g.rallyRights || 0} right along the road` : firstTry;
     const spoken = lesson ? `Mission complete! You earned ${rounds} learning stars.` : flightEnd ? (detail === 'crash' ? 'Game over. The glider hit the ground.' : 'You flew for 2 minutes.') : stageEnd ? 'You finished the stage.' : played;
-    const starTotal = rounds + bonus;
+    const starTotal = rounds + bonus + reward.bonus;
     const stars = starTotal === 1 ? '+1 learning star' : `+${starTotal} learning stars`;
     const bonusNote = bonus ? `<p class="hint">Includes +${bonus} for writing the verse.</p>` : '';
-    $('#app').innerHTML = `<section class="playarea"><div class="result-star" aria-hidden="true">${flightEnd && detail === 'crash' ? '✈' : '🌟'}</div><h1>${heading}</h1><p>${note}</p><div class="dots" aria-label="${firstRight} of ${rounds} first tries">${dots}</div><p class="hint">${stars}</p>${bonusNote}${rt.starGardenHtml()}<button class="primary" id="again">Play again</button> <button class="quiet" id="all">Choose a game</button></section>`;
+    $('#app').innerHTML = `<section class="playarea"><div class="result-star" aria-hidden="true">${flightEnd && detail === 'crash' ? '✈' : '🌟'}</div><h1>${heading}</h1><p>${note}</p><div class="dots" aria-label="${firstRight} of ${rounds} first tries">${dots}</div><p class="star-count"><span aria-hidden="true">⭐</span> ${stars}</p>${bonusNote}${reward.html}${rt.starGardenHtml()}<button class="primary" id="again">Play again</button> <button class="quiet" id="all">Choose a game</button></section>`;
     $('#again').onclick = () => rt.start(g.mode);
     $('#all').onclick = rt.home;
-    rt.say(spoken);
+    reward.wire();
+    rt.say([spoken, reward.spoken].filter(Boolean).join(' '));
     rt.focusHeading();
   }
   Object.assign(rt, {
