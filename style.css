@@ -202,6 +202,10 @@ body:has(.playtop) #arcade .lj-stage{flex:1;height:auto;max-height:62vw;min-heig
 .moon-go:active{box-shadow:0 2px 0 #c96f18}
 .moon-go span:last-child{color:#5a2e00;font-weight:700}
 .moon-best{margin:0;font-size:18px}
+.moon-versus{border-collapse:collapse;margin:14px auto;width:min(100%,440px);font-weight:700}
+.moon-versus th,.moon-versus td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}
+.moon-versus th[scope=row]{text-align:left}
+.moon-versus-score td{font-size:22px}
 @media(prefers-reduced-motion:reduce){.moon-pick{transition:none}}
 /* Play chrome: compact actions, focus mode, fullscreen */
 .playtop{gap:8px;flex-wrap:nowrap;min-width:0}

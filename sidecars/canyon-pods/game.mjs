@@ -275,7 +275,7 @@ function fireBoost() {
 
 async function question() {
   setMode('question');
-  const answered = await quiz.ask({ title: 'Canyon checkpoint', note: 'Pick the right answer to charge a boost and a shield.' });
+  const answered = await quiz.ask({ title: 'Canyon checkpoint', note: 'Pick the right answer to charge a boost and a shield.', cheer: 'Yes! Boost and shield!' });
   if (mode !== 'question') return;
   clearGate(run, answered && !quiz.cleared);
   quiz.progress(`Checkpoint ${run.gate} of 4`);

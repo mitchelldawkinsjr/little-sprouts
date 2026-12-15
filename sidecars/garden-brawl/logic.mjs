@@ -59,12 +59,16 @@ const WHIRL_EVERY = .55;
 const TIMED = POWER_IDS.filter(id => POWERS[id].seconds > 0);
 
 // The rival buddy: think is seconds between decisions, aim is how often it swings when close,
-// dodge how often it dodges a swing, guard how often it blocks one instead, speed its top speed (1 = yours).
+// dodge how often it dodges a swing, guard how often it blocks one instead, speed its top speed (1 = yours),
+// recover how often it heads straight back after a bop sends it off the stump (otherwise it flails a moment).
+// Easy is a slow, wobbly buddy a young child can beat; Very tough is quick and sharp enough for a grown-up.
 export const MODES = Object.freeze([
-  { name: 'Easy', think: .5, aim: .45, dodge: .04, guard: .06, speed: .78, special: .12 },
-  { name: 'Harder', think: .3, aim: .7, dodge: .16, guard: .2, speed: .9, special: .22 },
-  { name: 'Very tough', think: .16, aim: .9, dodge: .32, guard: .35, speed: 1, special: .3 },
+  { name: 'Easy', think: .7, aim: .3, dodge: 0, guard: .03, speed: .62, special: .06, recover: .5 },
+  { name: 'Harder', think: .32, aim: .68, dodge: .16, guard: .2, speed: .88, special: .2, recover: .85 },
+  { name: 'Very tough', think: .12, aim: .95, dodge: .42, guard: .45, speed: 1, special: .34, recover: 1 },
 ]);
+// Where a winning streak on Very tough tops out.
+export const TOP = Object.freeze({ name: 'Very tough', think: .07, aim: 1, dodge: .58, guard: .55, speed: 1, special: .42, recover: 1 });
 
 // Platforms: { x1, x2, y, solid }. A solid one is the stage block (its top is y, it goes down
 // BLOCK_DEPTH); the others are thin and can be jumped through from below or dropped through.
@@ -98,6 +102,61 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export function difficulty(value) {
   return Number.isInteger(value) ? clamp(value, 1, MODES.length) : 1;
 }
+
+// The step-up ladder, for play against the rival buddy only (never two players or a friend game).
+// Each win in a row sharpens the rival a notch, a third of the way to the next level's numbers;
+// LEVEL_UP_WINS wins in a row move up a level. On Very tough wins keep sharpening it toward TOP,
+// TOP_STEPS notches at most. A loss starts the streak over.
+export const LEVEL_UP_WINS = 3, TOP_STEPS = 3;
+export const LADDER_KEY = 'garden-brawl-level';
+/** The rival's numbers on this level after `streak` wins in a row. */
+export function botSpec(level, streak = 0) {
+  level = difficulty(level);
+  const top = level >= MODES.length;
+  const from = MODES[level - 1], to = top ? TOP : MODES[level];
+  const notches = top ? TOP_STEPS : LEVEL_UP_WINS;
+  const k = clamp(Math.floor(+streak || 0), 0, top ? TOP_STEPS : LEVEL_UP_WINS - 1) / notches;
+  if (!k) return from;
+  const out = { ...from };
+  for (const key of Object.keys(from)) if (typeof from[key] === 'number') out[key] = +(from[key] + (to[key] - from[key]) * k).toFixed(4);
+  return Object.freeze(out);
+}
+/** Point a run's rival at the streak's numbers. Two players on one screen have no rival to change. */
+export function sharpen(run, streak = 0) {
+  if (!run.two) run.spec = botSpec(run.mode, streak);
+  return run;
+}
+/** The saved ladder ({ level, streak, picked }) from its stored text; level 0 when nothing is saved. */
+export function readLadder(text) {
+  let raw = null;
+  try { raw = JSON.parse(text); } catch { /* nothing saved */ }
+  const level = raw && Number.isInteger(raw.level) ? clamp(raw.level, 1, MODES.length) : 0;
+  return { level, streak: level ? clamp(Math.floor(+raw.streak || 0), 0, 99) : 0, picked: !!level && raw.picked === true };
+}
+export const writeLadder = ladder => JSON.stringify({ level: ladder.level, streak: ladder.streak, picked: !!ladder.picked });
+/** Where play starts: a level the child picked wins. Otherwise the learner's level from Little
+ * Sprouts (1 to 3; 0 while unknown), or the level the child already played up to if that is higher.
+ * The streak carries on only on the same level. */
+export function startLadder(saved, learner = 0) {
+  const known = Math.round(+learner) >= 1 ? difficulty(Math.round(+learner)) : 0;
+  const level = saved.picked ? saved.level : Math.max(known, saved.level) || 1;
+  return { level, streak: level === saved.level ? saved.streak : 0, picked: !!saved.picked };
+}
+/** The child picked a level: it sticks from now on. Picking another level starts the streak over. */
+export function pickLevel(ladder, level) {
+  level = difficulty(level);
+  return { level, streak: level === ladder.level ? ladder.streak : 0, picked: true };
+}
+/** After a match against the rival: a win adds to the streak, and the third in a row on a level
+ * moves up to the next (levelUp true). A loss starts the streak over. */
+export function afterMatch(ladder, won) {
+  if (!won) return { ladder: { ...ladder, streak: 0 }, levelUp: false };
+  const streak = Math.min(99, ladder.streak + 1);
+  if (ladder.level < MODES.length && streak >= LEVEL_UP_WINS) return { ladder: { ...ladder, level: ladder.level + 1, streak: 0 }, levelUp: true };
+  return { ladder: { ...ladder, streak }, levelUp: false };
+}
+/** The streak on the menu's target line, after the level's name: "Harder · 🔥2". */
+export const streakTag = streak => (streak > 0 ? ' · 🔥' + streak : '');
 /** A seeded random number source, so tests and replays are steady. */
 export function rng(seed = 1) {
   let a = seed >>> 0 || 1;
@@ -128,6 +187,8 @@ export function makeRun(mode = 1, learning = false, two = false, seed = 1) {
     random: rng(seed), round: 1, wins: [0, 0], winner: -1, roundWinner: -1, done: false, roundOver: false,
     time: 0, clock: ROUND_SECONDS, stop: 0, gifts: [], giftTimer: GIFT_FIRST, giftId: 0, shots: [], shotId: 0,
     players: [], bots: [{}, {}],
+    // The whole match's numbers for the end-of-match stat card (a buddy's own start over each round).
+    stats: [freshStats(), freshStats()],
   };
   startRound(run);
   return run;
@@ -143,6 +204,40 @@ function startRound(run) {
   run.roundWinner = -1;
   run.stop = 0;
   run.bots = [{}, {}];
+}
+
+/** The end-of-match stat card. STAT_KEYS is the order a friend match's final message carries the
+ * numbers in: knock-outs, hits landed, damage dealt (in %), gifts opened, and super moves. */
+export const STAT_KEYS = Object.freeze(['kos', 'hits', 'damage', 'gifts', 'supers']);
+export const STAT_MAX = Object.freeze({ kos: 99, hits: 999, damage: 9999, gifts: 99, supers: 999 });
+function freshStats() {
+  return { kos: 0, hits: 0, damage: 0, gifts: 0, supers: 0 };
+}
+/** Each buddy's numbers for the stat card, in seat order, with the rounds each one won. */
+export function brawlStats(run) {
+  return [0, 1].map(who => {
+    const s = run.stats?.[who] || freshStats();
+    const out = { wins: clamp(run.wins[who] | 0, 0, ROUNDS_TO_WIN) };
+    for (const k of STAT_KEYS) out[k] = clamp(Math.round(+s[k] || 0), 0, STAT_MAX[k]);
+    return out;
+  });
+}
+/** The stat card's rows, both buddies side by side: text is what each side shows, and lead the
+ * buddy with more (-1 for a tie). The rounds won are the card's big numbers, above the rows.
+ * Gifts are left out when neither buddy opened one. */
+export function statRows(stats) {
+  const row = (icon, label, key, always = true, text = s => String(s[key])) => {
+    const [a, b] = stats.map(s => s[key]);
+    if (!always && !a && !b) return null;
+    return { icon, label, values: [a, b], text: stats.map(text), sub: null, lead: a === b ? -1 : a > b ? 0 : 1 };
+  };
+  return [
+    row('💫', 'Bopped off', 'kos'),
+    row('🥊', 'Hits landed', 'hits'),
+    row('💢', 'Damage dealt', 'damage', true, s => s.damage + '%'),
+    row('✨', 'Super moves', 'supers'),
+    row('🎁', 'Gifts opened', 'gifts', false),
+  ].filter(Boolean);
 }
 
 /** After a round ends (and before the match is over), set up the next one. */
@@ -174,6 +269,7 @@ export function moveFor(kind, input, ground) {
 export function givePower(run, who, power) {
   const p = run.players[who];
   if (!p || !POWERS[power]) return;
+  if (run.stats?.[who]) run.stats[who].gifts++;
   if (power === 'honey') p.damage = Math.max(0, p.damage - 35);
   else if (power === 'oneup') p.lives = Math.min(LIVES + 1, p.lives + 1);
   else p[power] = POWERS[power].seconds;
@@ -350,6 +446,7 @@ function control(run, p, input, dt, events, who) {
     const id = moveFor('special', { x, y }, p.ground);
     if (id === 'spin' && p.spinUsed) return;
     buf.special = 0;
+    if (run.stats?.[who]) run.stats[who].supers++;
     if (Math.abs(x) > .3) p.face = x > 0 ? 1 : -1;
     startAttack(p, id, { x });
     events.push({ type: 'swing', who, move: id });
@@ -437,7 +534,12 @@ function strike(run, who, id, side, fromX, at, events) {
     }
     return;
   }
+  const before = foe.damage;
   foe.damage = Math.min(999, foe.damage + Math.round(m.dmg * (p.big > 0 ? 1.3 : 1)));
+  if (run.stats?.[who]) {
+    run.stats[who].hits++;
+    run.stats[who].damage += foe.damage - before;
+  }
   const kb = knockback(m, foe.damage, p.star > 0 ? 1.4 : 1, foe.big > 0 ? .82 : 1);
   const angle = m.angle * Math.PI / 180;
   foe.vx = Math.cos(angle) * kb * side;
@@ -672,6 +774,7 @@ export function step(run, dt, inputs = []) {
     if (isOut(p) || !knockedOut(p)) continue;
     p.lives--;
     run.players[1 - who].kos++;
+    if (run.stats?.[1 - who]) run.stats[1 - who].kos++;
     events.push({ type: 'ko', who, lives: p.lives, x: clamp(p.x, BLAST.left, BLAST.right), y: clamp(p.y, BLAST.bottom, BLAST.top) });
     run.shots = run.shots.filter(shot => shot.owner !== who);
     if (p.lives > 0) p.out = RESPAWN_WAIT;
@@ -702,6 +805,17 @@ export function botInput(run, who, dt) {
   const under = !beside && me.y < main.y - .3;
   // Getting back to the stage can't wait for the next think.
   if ((beside || under) && !me.ground) {
+    // An easier rival sometimes flails a moment before it heads back, still pushing the way the bop
+    // sent it, so a good bop can win a life.
+    if (!bot.adrift) {
+      bot.adrift = true;
+      bot.flail = spec.recover < 1 && r() >= spec.recover ? .35 + r() * .45 : 0;
+    }
+    if (bot.flail > 0) {
+      if (me.stun <= 0) bot.flail -= dt; // the flailing starts once the bop's daze is over
+      bot.x = Math.sign(me.vx);
+      return { ...out, x: bot.x, y: 0 };
+    }
     const center = (main.x1 + main.x2) / 2;
     // Under the stage, first get out past the nearer edge; beside it, head back in.
     out.x = under ? (me.x < center ? -1 : 1) : me.x < center ? 1 : -1;
@@ -716,6 +830,7 @@ export function botInput(run, who, dt) {
     bot.x = out.x;
     return out;
   }
+  bot.adrift = false;
   bot.jumped = false;
   // Keep a guard up for a moment once it decides to block.
   if (bot.guardFor > 0) {

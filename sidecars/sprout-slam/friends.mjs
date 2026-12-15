@@ -4,7 +4,7 @@
 // Friend games are Arcade: no questions or stars, and a golden seed fills the super bar at once.
 import { GROUP, roomCode } from '../../lib/group-room.mjs?v=tag-friends1';
 import { relayGroup, localHost, localGuest } from '../../lib/group-transport.mjs?v=tag-friends1';
-import { BLOOM_TIME, COURT, DUNK_STYLES, MATCH_SECONDS } from './logic.mjs?v=2';
+import { BLOOM_TIME, COURT, DUNK_STYLES, MATCH_SECONDS, STAT_KEYS, STAT_MAX } from './logic.mjs?v=3';
 
 export { roomCode };
 export const GAME = 'sprout-slam';
@@ -156,10 +156,30 @@ export function readSlamStart(value) {
 }
 
 const scorePair = list => Array.isArray(list) && list.length === 2 && list.every(n => Number.isInteger(n) && n >= 0 && n <= MAX_SCORE);
-/** The game is over: who won (in the host's seats) and the final score. */
+/** Both buddies' stat card numbers (logic.mjs slamStats) as two short rows of whole numbers. */
+export function packSlamStats(stats) {
+  return stats.map(s => STAT_KEYS.map(k => Math.round(clamp(s[k], 0, STAT_MAX))));
+}
+function readStatRow(row) {
+  if (!Array.isArray(row) || row.length !== STAT_KEYS.length || !row.every(n => Number.isInteger(n) && n >= 0 && n <= STAT_MAX)) return null;
+  const s = Object.fromEntries(STAT_KEYS.map((k, i) => [k, row[i]]));
+  return s.made <= s.tries ? s : null;
+}
+/** The game is over: who won (in the host's seats), the final score, and the stat card's
+ * numbers in the host's seats. A host without stats sends none, and stats is null. */
 export function readSlamOver(value) {
   if (value?.t !== 'over' || !seat(value.winner) || !scorePair(value.score)) return null;
-  return { winner: value.winner, score: value.score.slice() };
+  let stats = null;
+  if (value.stats !== undefined) {
+    if (!Array.isArray(value.stats) || value.stats.length !== 2) return null;
+    stats = value.stats.map(readStatRow);
+    if (stats.some(s => !s)) return null;
+  }
+  return { winner: value.winner, score: value.score.slice(), stats };
+}
+/** The final message seen from the guest's side, where the guest is buddy 0. */
+export function mirrorOver(over) {
+  return { winner: 1 - over.winner, score: [over.score[1], over.score[0]], stats: over.stats ? [over.stats[1], over.stats[0]] : null };
 }
 
 /** `events` are the host's recent events and `first` is the number of the first one. The host

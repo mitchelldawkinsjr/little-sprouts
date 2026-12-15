@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   SHOOTOUT, shotValue, nextMultiplier, pickSpot, clockText,
-  createShootout, shootoutStandings, shootoutBoard
+  createShootout, shootoutStandings, shootoutBoard, shootoutStats
 } from '../logic/shootout.mjs';
 
 const seq = (...values) => { let i = 0; return () => values[i++ % values.length]; };
@@ -225,4 +225,52 @@ test('Moon shot shootout: same seed, same spots', () => {
   const a = [pickSpot(seq(0.1, 0.9, 0.5), 2), pickSpot(seq(0.9), 2, 0.3)];
   const b = [pickSpot(seq(0.1, 0.9, 0.5), 2), pickSpot(seq(0.9), 2, 0.3)];
   assert.deepEqual(a, b);
+});
+
+test('Moon shot shootout: the stat card counts swishes, long shots, golden balls, buzzer beaters and the top streak', () => {
+  const run = createShootout();
+  const start = run.state;
+  for (const k of ['swishes', 'deep', 'goldens', 'buzzers', 'bestShot']) assert.equal(start[k], 0, k);
+  assert.equal(start.topMult, 1);
+  run.shoot();
+  run.make({ x: 0.4, clean: true });           // 2 points, a swish: 1x then 3x
+  run.shoot();
+  run.make({ x: 0.1 });                        // a deep 4 at 3x = 12
+  run.shoot();
+  run.miss();
+  for (let i = 0; i < 4; i++) run.shoot();
+  run.answer('bonus', true);                   // a golden ball next
+  run.make({ x: 0.28 });                       // a 3 at 1x, golden: 6
+  let s = run.state;
+  assert.equal(s.swishes, 1);
+  assert.equal(s.deep, 2);
+  assert.equal(s.goldens, 1);
+  assert.equal(s.topMult, 4, 'the biggest multiplier reached stays after a miss');
+  assert.equal(s.bestShot, 12);
+  run.tick(999);
+  run.make({ x: 0.4, late: true });
+  s = run.state;
+  assert.equal(s.buzzers, 1);
+  const rows = shootoutStats(s);
+  const row = label => rows.find(r => r.label === label)?.value;
+  assert.equal(row('Made'), `${s.makes} of ${s.shots}`);
+  assert.equal(row('Shooting'), `${Math.round(s.makes / s.shots * 100)}%`);
+  assert.equal(row('Most in a row'), '2');
+  assert.equal(row('Top streak'), '4×');
+  assert.equal(row('Long shots made'), '2');
+  assert.equal(row('Best shot'), '+12');
+  assert.equal(row('Swishes'), '1');
+  assert.equal(row('Golden balls made'), '1');
+  assert.equal(row('Buzzer beaters'), '1');
+});
+
+test('Moon shot shootout: a round with no makes still has a clean stat card', () => {
+  const rows = shootoutStats(createShootout().state);
+  assert.deepEqual(rows.map(r => r.label), ['Made', 'Shooting', 'Most in a row', 'Top streak', 'Long shots made']);
+  assert.equal(rows[0].value, '0 of 0');
+  assert.equal(rows[1].value, '–');
+  assert.equal(shootoutStats({ makes: 3, shots: NaN })[0].value, '3 of 3', 'odd numbers never make more makes than shots');
+  const host = readFileSync(new URL('../app/moon-shootout.mjs', import.meta.url), 'utf8');
+  assert.match(host, /shootoutStats\(s\)\.map/);
+  assert.match(host, /from '\.\.\/logic\/shootout\.mjs\?v=court2'/);
 });

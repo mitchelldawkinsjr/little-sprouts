@@ -38,12 +38,15 @@ export const DUNK_STYLES = Object.freeze(['tomahawk', 'windmill', 'spin', 'flip'
 
 // The rival buddy: think is seconds between decisions, speed its top speed (1 = yours), aimErr
 // how far off the top of the jump it lets go, and how often it dunks, steals, blocks, uses turbo,
-// takes a three and uses a full super bar.
+// takes a three (dunk: how often a shot that isn't a three is a drive to the rim) and uses a full super bar.
+// Easy is a slow buddy that misses a lot, so a young child can win; Very tough is a real game for a grown-up.
 export const MODES = Object.freeze([
-  { name: 'Easy', think: .45, speed: .8, aimErr: .22, dunk: .35, steal: .16, block: .15, turbo: .2, three: .15, super: .4 },
-  { name: 'Harder', think: .28, speed: .92, aimErr: .13, dunk: .55, steal: .28, block: .35, turbo: .45, three: .3, super: .7 },
-  { name: 'Very tough', think: .16, speed: 1, aimErr: .08, dunk: .7, steal: .4, block: .55, turbo: .65, three: .4, super: .9 },
+  { name: 'Easy', think: .65, speed: .66, aimErr: .3, dunk: .25, steal: .06, block: .06, turbo: .1, three: .1, super: .3 },
+  { name: 'Harder', think: .3, speed: .9, aimErr: .14, dunk: .55, steal: .26, block: .32, turbo: .42, three: .28, super: .7 },
+  { name: 'Very tough', think: .13, speed: 1, aimErr: .085, dunk: .72, steal: .45, block: .62, turbo: .7, three: .4, super: .95 },
 ]);
+// Where a winning streak on Very tough tops out.
+export const TOP = Object.freeze({ name: 'Very tough', think: .08, speed: 1.04, aimErr: .05, dunk: .8, steal: .55, block: .75, turbo: .8, three: .45, super: 1 });
 // One court for each mode; the tournament plays all three in order.
 export const COURTS = Object.freeze([
   { name: 'Sunny court', sky: 'day' },
@@ -57,6 +60,62 @@ export const hoopOf = who => sideOf(who) * HOOP_X;   // the rim a buddy shoots a
 export function difficulty(value) {
   return Number.isInteger(value) ? clamp(value, 1, MODES.length) : 1;
 }
+
+// The step-up ladder, for play against the rival buddy only (never two players, a friend game or
+// the tournament, which already steps up one court at a time). Each win in a row sharpens the rival
+// a notch, a third of the way to the next level's numbers; LEVEL_UP_WINS wins in a row move up a
+// level. On Very tough wins keep sharpening it toward TOP, TOP_STEPS notches at most. A loss starts
+// the streak over.
+export const LEVEL_UP_WINS = 3, TOP_STEPS = 3;
+export const LADDER_KEY = 'sprout-slam-level';
+/** The rival's numbers on this level after `streak` wins in a row. */
+export function botSpec(level, streak = 0) {
+  level = difficulty(level);
+  const top = level >= MODES.length;
+  const from = MODES[level - 1], to = top ? TOP : MODES[level];
+  const notches = top ? TOP_STEPS : LEVEL_UP_WINS;
+  const k = clamp(Math.floor(+streak || 0), 0, top ? TOP_STEPS : LEVEL_UP_WINS - 1) / notches;
+  if (!k) return from;
+  const out = { ...from };
+  for (const key of Object.keys(from)) if (typeof from[key] === 'number') out[key] = +(from[key] + (to[key] - from[key]) * k).toFixed(4);
+  return Object.freeze(out);
+}
+/** Point a run's rival at the streak's numbers. Two players on one screen have no rival to change. */
+export function sharpen(run, streak = 0) {
+  if (!run.two) run.spec = botSpec(run.mode, streak);
+  return run;
+}
+/** The saved ladder ({ level, streak, picked }) from its stored text; level 0 when nothing is saved. */
+export function readLadder(text) {
+  let raw = null;
+  try { raw = JSON.parse(text); } catch { /* nothing saved */ }
+  const level = raw && Number.isInteger(raw.level) ? clamp(raw.level, 1, MODES.length) : 0;
+  return { level, streak: level ? clamp(Math.floor(+raw.streak || 0), 0, 99) : 0, picked: !!level && raw.picked === true };
+}
+export const writeLadder = ladder => JSON.stringify({ level: ladder.level, streak: ladder.streak, picked: !!ladder.picked });
+/** Where play starts: a level the child picked wins. Otherwise the learner's level from Little
+ * Sprouts (1 to 3; 0 while unknown), or the level the child already played up to if that is higher.
+ * The streak carries on only on the same level. */
+export function startLadder(saved, learner = 0) {
+  const known = Math.round(+learner) >= 1 ? difficulty(Math.round(+learner)) : 0;
+  const level = saved.picked ? saved.level : Math.max(known, saved.level) || 1;
+  return { level, streak: level === saved.level ? saved.streak : 0, picked: !!saved.picked };
+}
+/** The child picked a level: it sticks from now on. Picking another level starts the streak over. */
+export function pickLevel(ladder, level) {
+  level = difficulty(level);
+  return { level, streak: level === ladder.level ? ladder.streak : 0, picked: true };
+}
+/** After a game against the rival: a win adds to the streak, and the third in a row on a level
+ * moves up to the next (levelUp true). A loss starts the streak over. */
+export function afterMatch(ladder, won) {
+  if (!won) return { ladder: { ...ladder, streak: 0 }, levelUp: false };
+  const streak = Math.min(99, ladder.streak + 1);
+  if (ladder.level < MODES.length && streak >= LEVEL_UP_WINS) return { ladder: { ...ladder, level: ladder.level + 1, streak: 0 }, levelUp: true };
+  return { ladder: { ...ladder, streak }, levelUp: false };
+}
+/** The streak on the menu's target line, after the level's name: "Harder · 🔥2". */
+export const streakTag = streak => (streak > 0 ? ' · 🔥' + streak : '');
 /** A seeded random number source, so tests and replays are steady. */
 export function rng(seed = 1) {
   let a = seed >>> 0 || 1;
@@ -75,6 +134,9 @@ function player(x, face) {
     shot: null, dunk: null, hang: 0, stun: 0, safe: 0, swipe: 0, stealCool: 0,
     dash: 0, dashCool: 0, lastDir: 0, tapDir: 0, tapAt: -9, shootWas: false, turboOn: false,
     baskets: 0, threes: 0, dunks: 0, steals: 0, blocks: 0,
+    // For the end-of-game stat card: shots and dunks tried, sky slams, baskets in a row without
+    // the other buddy scoring (and the most of them), and times in bloom.
+    tries: 0, supers: 0, row: 0, bestRow: 0, blooms: 0,
   };
 }
 function looseBall(x = 0, y = 2.5) {
@@ -169,6 +231,7 @@ function release(run, who, quality, events) {
   run.ball.owner = -1;
   run.ball.flight = { ...arc(h.x, h.y, tx, RIM_Y + (make ? .08 : .02), T), t: 0, who, make, points: three ? 3 : 2, kind: 'shot', quality, rim };
   run.ball.last = who;
+  p.tries++;
   events.push({ type: 'shoot', who, quality, three, make, contest: front });
 }
 
@@ -186,6 +249,7 @@ function startDunk(run, who, kind, events) {
   p.shot = null;
   p.ground = false;
   p.face = side;
+  p.tries++;
   if (big) p.super = 0;
   else if (p.turboOn && p.bloom <= 0) p.turbo = Math.max(0, p.turbo - .2);
   events.push({ type: 'dunk', who, style, kind });
@@ -224,6 +288,7 @@ function advanceDunk(run, who, dt, events) {
     p.hang = .32;
     p.vx = p.vy = 0;
     p.dunks++;
+    if (d.kind === 'super') p.supers++;
     scored(run, who, d.kind === 'super' ? 3 : 2, d.kind === 'super' ? 'super' : 'dunk', events, { style: d.style });
   }
 }
@@ -248,6 +313,9 @@ function scored(run, who, points, kind, events, extra = {}) {
   if (points === 3 && kind === 'shot') p.threes++;
   p.streak++;
   o.streak = 0;
+  p.row++;
+  p.bestRow = Math.max(p.bestRow, p.row);
+  o.row = 0;
   if (o.bloom > 0) {
     o.bloom = 0;
     events.push({ type: 'wilt', who: 1 - who });
@@ -256,6 +324,7 @@ function scored(run, who, points, kind, events, extra = {}) {
   events.push({ type: 'score', who, points, kind, ...extra });
   if (p.streak === STREAK && p.bloom <= 0) {
     p.bloom = BLOOM_TIME;
+    p.blooms++;
     events.push({ type: 'bloom', who });
   } else if (p.bloom > 0) p.bloom = BLOOM_TIME;
   // The ball drops through the net and the game takes a breath before the other buddy brings it up.
@@ -538,6 +607,40 @@ export function giveSuper(run, who) {
   run.players[who].super = 1;
 }
 
+/** The end-of-game stat card. STAT_KEYS is the order a friend game's final message carries the
+ * numbers in; each is a whole number from 0 to STAT_MAX. */
+export const STAT_KEYS = Object.freeze(['made', 'tries', 'threes', 'dunks', 'supers', 'steals', 'blocks', 'bestRow', 'blooms']);
+export const STAT_MAX = 999;
+const whole = n => clamp(Math.round(+n || 0), 0, STAT_MAX);
+/** Each buddy's numbers for the stat card, in seat order. */
+export function slamStats(run) {
+  return run.players.map(p => ({
+    made: whole(p.baskets), tries: Math.max(whole(p.tries), whole(p.baskets)), threes: whole(p.threes), dunks: whole(p.dunks),
+    supers: whole(p.supers), steals: whole(p.steals), blocks: whole(p.blocks), bestRow: whole(p.bestRow), blooms: whole(p.blooms),
+  }));
+}
+/** The stat card's rows, both buddies side by side: text is what each side shows, sub a small
+ * line under it, and lead the buddy with more (-1 for a tie). Rows that only matter when they
+ * happen (sky slams, blooms) are left out when both buddies have none. */
+export function statRows(stats) {
+  const row = (icon, label, key, always = true, text = s => String(s[key]), sub = null) => {
+    const [a, b] = stats.map(s => s[key]);
+    if (!always && !a && !b) return null;
+    return { icon, label, values: [a, b], text: stats.map(text), sub: sub ? stats.map(sub) : null, lead: a === b ? -1 : a > b ? 0 : 1 };
+  };
+  const pct = s => (s.tries ? Math.round(s.made / s.tries * 100) + '%' : '–');
+  return [
+    row('🏀', 'Baskets', 'made', true, s => s.made + '/' + s.tries, pct),
+    row('🎯', 'Threes', 'threes'),
+    row('💥', 'Dunks', 'dunks'),
+    row('🌠', 'Sky slams', 'supers', false),
+    row('🤚', 'Steals', 'steals'),
+    row('✋', 'Blocks', 'blocks'),
+    row('🔥', 'Most in a row', 'bestRow'),
+    row('🌸', 'Times in bloom', 'blooms', false),
+  ].filter(Boolean);
+}
+
 /** One physics step. inputs[i] = { x, jump, shoot, turbo, super }: jump and super are presses,
  * shoot and turbo are held. With no second player, buddy 1 is the bot. */
 export function step(run, dt, inputs = []) {
@@ -593,7 +696,7 @@ export function botInput(run, who, dt) {
     b.hold = (b.hold || 0) + dt;
     if (b.think <= 0) {
       b.think = spec.think;
-      if (!b.plan) b.plan = R() < spec.three ? 'three' : R() < .4 ? 'mid' : 'drive';
+      if (!b.plan) b.plan = R() < spec.three ? 'three' : R() < spec.dunk ? 'drive' : 'mid';
       b.turbo = p.turbo > .35 && R() < spec.turbo;
       if (p.super >= 1 && R() < spec.super) { out.super = true; b.plan = null; b.hold = 0; return out; }
     }
