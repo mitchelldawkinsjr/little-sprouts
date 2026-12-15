@@ -1886,7 +1886,8 @@ export function registerRound(rt) {
     const dots = Array.from({ length: rounds }, (_, i) => `<span class="${i < firstRight ? 'on' : ''}"></span>`).join('');
     const played = cabinEnd && g.mode !== 'cabin' ? (rounds === 1 ? 'You answered 1 question.' : `You answered ${rounds} questions.`) : cabinEnd && !rounds ? 'The raccoons got the snacks!' : rounds === 1 ? 'You played 1 question.' : `You played ${rounds}.`;
     const heading = lesson ? 'Mission complete!' : flightEnd ? (detail === 'crash' ? 'Game over.' : 'You flew for 2 minutes.') : stageEnd ? 'You finished the stage.' : played;
-    const note = lesson ? 'First try' : flightEnd && detail === 'crash' ? 'The glider hit the ground.' : stageEnd ? `${g.rallyRights || 0} right along the road` : 'First try';
+    const firstTry = `Right on the first try: ${firstRight} of ${rounds}`;
+    const note = lesson ? firstTry : flightEnd && detail === 'crash' ? 'The glider hit the ground.' : stageEnd ? `${g.rallyRights || 0} right along the road` : firstTry;
     const spoken = lesson ? `Mission complete! You earned ${rounds} learning stars.` : flightEnd ? (detail === 'crash' ? 'Game over. The glider hit the ground.' : 'You flew for 2 minutes.') : stageEnd ? 'You finished the stage.' : played;
     const starTotal = rounds + bonus;
     const stars = starTotal === 1 ? '+1 learning star' : `+${starTotal} learning stars`;
