@@ -245,10 +245,15 @@ function resize() {
   const width = Math.max(1, view.clientWidth);
   const height = Math.max(1, view.clientHeight);
   camera.aspect = width / height;
+  // The field of view is vertical. On a tall phone, widen it (up to 100 degrees) so the view stays
+  // as wide as it is on a 4:3 screen and all three gates fit.
+  const wide = Math.tan(DEFAULT_FOV * Math.PI / 360) * (4 / 3);
+  camera.fov = camera.aspect >= 4 / 3 ? DEFAULT_FOV : Math.min(100, Math.atan(wide / camera.aspect) * 360 / Math.PI);
   camera.updateProjectionMatrix();
   renderer.setSize(width, height);
 }
 window.addEventListener('resize', resize);
+resize();
 
 function wrap(rad) {
   let angle = rad % (Math.PI * 2);

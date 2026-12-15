@@ -6,8 +6,9 @@
   <link rel="stylesheet" href="/lib/game-touch.css?v=1">
   <title>Garden walk</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #8ec8e6; overflow: hidden; font-family: "Trebuchet MS", sans-serif; }
-    #stage { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+    html, body { margin: 0; height: 100%; background: linear-gradient(#8ec8e6 0 50%, #6fa84c 50%); overflow: hidden; font-family: "Trebuchet MS", sans-serif; }
+    /* Keep the meadow 16:9 so the signs, clouds and sun are never stretched; the page colors fill the rest. */
+    #stage { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100vw, 177.78vh); height: min(100vh, 56.25vw); touch-action: none; user-select: none; -webkit-user-select: none; }
     #hud { position: fixed; left: 12px; right: 12px; top: 10px; z-index: 2; text-align: center; pointer-events: none; color: #16382c; }
     #prompt { margin: 0 auto; max-width: 720px; padding: 8px 14px; border-radius: 14px; background: #faf9f5ee; font-size: clamp(18px, 3vw, 28px); font-weight: 700; line-height: 1.25; }
     #show { display: flex; justify-content: center; margin-top: 8px; }

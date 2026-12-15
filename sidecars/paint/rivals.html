@@ -27,7 +27,9 @@
     <link rel="stylesheet" crossorigin href="./assets/index-CxKOg9DZ.css">
     <link rel="stylesheet" href="./rivals-layout.css?v=friend-layout1">
     <!-- A phone on its side is shorter than the menu card: let the card scroll, starting at its top. -->
-    <style>#overlay{overflow-y:auto;align-items:safe center;-webkit-overflow-scrolling:touch}</style>
+    <style>#overlay{overflow-y:auto;align-items:safe center;-webkit-overflow-scrolling:touch}
+    /* Cards sit above the touch sticks and buttons (z-index 39 to 41), so nothing covers the words. */
+    #overlay,#quiz{z-index:50}</style>
   </head>
   <body data-game-touch-canvas>
     <header id="hud" hidden>

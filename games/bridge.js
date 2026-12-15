@@ -156,8 +156,12 @@ export function mountBridge(root, { buddy, span, stops = 5, reduced, onCrossed, 
     });
     platforms.forEach(pad => {
       const left = x(pad.x);
-      ctx.fillStyle = pad.goal ? '#1d3b2a' : '#111';
-      ctx.fillRect(left, ground, Math.max(8, pad.w * scale), height - ground + 2);
+      // Garden pillars: brown earth with a strip of grass on top (the goal is darker green).
+      const padW = Math.max(8, pad.w * scale);
+      ctx.fillStyle = pad.goal ? '#1d3b2a' : '#5a4130';
+      ctx.fillRect(left, ground, padW, height - ground + 2);
+      ctx.fillStyle = pad.goal ? '#2f6b45' : '#4f8a3c';
+      ctx.fillRect(left, ground, padW, 7);
       if (pad.goal) drawFlag(left + Math.max(8, pad.w * scale) - 16, ground);
     });
     const next = upcoming();

@@ -24,7 +24,7 @@ const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 const CSS = `
 .ls-overlay, .ls-target { display: none !important; }
-#ac-banner{position:fixed;left:50%;top:calc(64px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;max-width:min(640px,calc(100vw - 24px));padding:10px 12px 10px 18px;border-radius:24px;background:#fffdf6f2;color:#1f4552;box-shadow:0 8px 26px #1f455233;font:800 clamp(17px,2.4vw,23px)/1.25 system-ui,sans-serif}
+#ac-banner{position:fixed;left:50%;top:calc(64px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;width:max-content;max-width:min(640px,calc(100vw - 24px));padding:10px 12px 10px 18px;border-radius:24px;background:#fffdf6f2;color:#1f4552;box-shadow:0 8px 26px #1f455233;font:800 clamp(17px,2.4vw,23px)/1.25 system-ui,sans-serif}
 #ac-banner small{display:block;font-size:.68em;font-weight:700;color:#4c6d76}
 #ac-banner .show{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px;font-size:26px}
 #ac-banner .show:empty{display:none}

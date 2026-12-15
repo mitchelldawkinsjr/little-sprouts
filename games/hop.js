@@ -14,8 +14,8 @@ export function stopHop() {
   active = null;
 }
 
-function fitLabel(ctx, text, maxWidth) {
-  let size = 16;
+function fitLabel(ctx, text, maxWidth, start = 16) {
+  let size = start;
   const font = px => `700 ${px}px Outfit, sans-serif`;
   ctx.font = font(size);
   while (size > 9 && ctx.measureText(text).width > maxWidth) {
@@ -173,7 +173,7 @@ export function mountHop(root, { buddy, board = {}, reduced, nextQuestion, onPro
     if (!livePack?.choices?.length) return false;
     if (fresh) slipped = false;
     const list = livePack.choices;
-    const h = Math.max(leafH(), 30 * (play.h / 520));
+    const h = Math.max(leafH(), 38 * (play.h / 520));
     const hole = player.w + 36 * play.scale;
     const leftCount = Math.ceil(list.length / 2);
     const rightCount = list.length - leftCount;
@@ -422,7 +422,8 @@ export function mountHop(root, { buddy, board = {}, reduced, nextQuestion, onPro
         ctx.fill();
         ctx.stroke();
         const mark = plat.shape || plat.fill ? 16 : 0;
-        const size = fitLabel(ctx, plat.label, plat.w - mark - 8);
+        // Answers are read from across the room: fill the leaf, up to 26px.
+        const size = fitLabel(ctx, plat.label, plat.w - mark - 8, Math.max(16, Math.min(26, Math.floor(plat.h * 0.72))));
         const textW = ctx.measureText(plat.label).width;
         ctx.fillStyle = '#24332c';
         ctx.textAlign = 'left';
