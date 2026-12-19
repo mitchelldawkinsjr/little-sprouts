@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#3f8f3a">
+  <title>Sprout Crush · Little Sprouts</title>
+  <link rel="stylesheet" href="/lib/game-touch.css?v=1">
+  <link rel="stylesheet" href="./crush.css?v=1">
+</head>
+<body data-game-touch-canvas>
+  <h1>Sprout Crush</h1>
+  <p class="sub">Line up three garden pieces to pick them</p>
+  <main id="game" aria-label="Sprout Crush">
+    <div id="stage">
+      <canvas id="cv" tabindex="0" aria-label="Sprout Crush board. Rows of strawberries, blueberries, sunflowers, pea pods, carrots and grapes on a garden patch. Swap two pieces next to each other to line up three of a kind."></canvas>
+    </div>
+    <div class="bar">
+      <button id="hint" class="icon-btn" type="button" hidden>💡 Hint</button>
+      <button id="pause" class="icon-btn" type="button" aria-label="Pause" hidden>Ⅱ Pause</button>
+      <button id="mute" class="icon-btn" type="button">Sound on</button>
+    </div>
+    <div id="card" class="overlay" data-pad-menu data-touch-ignore><div class="box" id="box" role="dialog" aria-modal="true" aria-labelledby="box-title"></div></div>
+    <div id="paused" class="overlay" data-pad-menu data-touch-ignore>
+      <div class="box" role="dialog" aria-modal="true" aria-labelledby="paused-title">
+        <h2 id="paused-title">Paused</h2>
+        <p>Your garden will wait for you.</p>
+        <div class="actions"><button id="resume" class="btn" type="button" data-pad-back>Keep playing</button><button id="quit" class="btn soft" type="button">All levels</button></div>
+      </div>
+    </div>
+  </main>
+  <p class="note">Slide a piece onto its neighbor to swap them, or tap one and then the other. On a keyboard, move with the arrows, press Space to pick up a piece, then an arrow to swap it. H shows a hint. P or Escape pauses.</p>
+  <script type="module" src="./game.mjs?v=1"></script>
+</body>
+</html>
