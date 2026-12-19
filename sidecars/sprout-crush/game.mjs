@@ -393,9 +393,11 @@ function drawFx() {
     ctx.globalAlpha = 1 - t * t;
     ctx.font = `800 ${Math.round(cs * 0.42)}px ${FONT}`;
     ctx.lineWidth = 4; ctx.strokeStyle = '#2d2416';
-    ctx.strokeText(f.text, f.x, f.y - t * cs * 0.8);
+    // Points float up, but not past the top of the board.
+    const fy = Math.max(L.by + cs * 0.5, f.y - t * cs * 0.8);
+    ctx.strokeText(f.text, f.x, fy);
     ctx.fillStyle = f.color || '#fff';
-    ctx.fillText(f.text, f.x, f.y - t * cs * 0.8);
+    ctx.fillText(f.text, f.x, fy);
   }
   ctx.globalAlpha = 1;
   for (const c of confetti) {
@@ -491,10 +493,10 @@ function drawBuddyAt(x, feet, h) {
   drawBuddy(ctx, buddy, x, feet - hop + bob, h * 0.92, { step: t < 0.5 ? t * 14 : 0, squash: t < 0.08 ? 0.3 : 0 });
   if (say && T < say.until) {
     ctx.font = `800 ${Math.round(Math.max(13, h * 0.17))}px ${FONT}`;
-    const tw = ctx.measureText(say.text).width + 16, th = Math.max(22, h * 0.26);
-    let bx = x + h * 0.22, by = feet - h - th * 0.4;
-    bx = Math.min(bx, L.w - tw - 6);
-    by = Math.max(4, by);
+    // The bubble stays inside the panel, so the board never covers it.
+    const P = L.panel, th = Math.max(22, h * 0.26), tw = Math.min(ctx.measureText(say.text).width + 16, P.w - 12);
+    const bx = Math.max(P.x + 6, Math.min(x + h * 0.22, P.x + P.w - tw - 6));
+    const by = Math.max(P.y + 4, feet - h - th * 0.4);
     ctx.fillStyle = '#fff';
     rr(bx, by, tw, th, th / 2); ctx.fill();
     ctx.strokeStyle = '#2e7a39'; ctx.lineWidth = 2; ctx.stroke();
