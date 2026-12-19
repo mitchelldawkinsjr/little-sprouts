@@ -32,7 +32,7 @@ import {
   voiceFor,
   voices
 } from '../lib/speech.js?v=offline4';
-import { findBuiltSidecars, sidecarGame, sidecarIsBuilt } from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1-fit1';
+import { findBuiltSidecars, sidecarGame, sidecarIsBuilt } from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1-fit1-crush1';
 import { bigGamesOn, nativeApp, setBigGames } from '../lib/big-games.mjs';
 import { spriteHtml } from '../lib/home-ui.mjs?v=rivals1-bowl1-new1-loop1';
 import { wornGear } from '../logic/shop.mjs?v=shop3';
