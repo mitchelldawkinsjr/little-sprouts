@@ -140,6 +140,7 @@ function resize() {
   cv.style.height = L.h + 'px';
 }
 addEventListener('resize', resize);
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => resize()).observe($('stage'));
 
 /* ---------- drawing the garden pieces ---------- */
 // Each kind has its own shape as well as its own color, so they are easy to tell apart.
@@ -641,20 +642,23 @@ async function turn(a, b) {
   for (let plan = planClear(G.board, [a, b]); plan; plan = planClear(G.board)) {
     step++;
     if (!(await blast(plan.cells, plan.fired, plan.make, step, run))) return;
-    if (step > 60) break;
+    if (step > 500) break;
   }
+  // A board with no swap left is mixed now, so it is ready after the watering can too.
+  if (!(await unstick(run))) return;
   if (levelDone(G.spec, G.picked, G.score)) return win();
   if (G.moves <= 0) return outOfMoves();
-  if (!findMove(G.board)) {
-    sfx.mix();
-    showBanner('Mixing the garden!', null, 1.2);
-    shuffle(G.board, G.rng, G.spec.kinds);
-    syncDisp();
-    await settled();
-    if (run !== G.run) return;
-  }
   G.hint = findMove(G.board);
   G.mode = 'play';
+}
+async function unstick(run) {
+  if (findMove(G.board) && !planClear(G.board)) return true;
+  sfx.mix();
+  showBanner('Mixing the garden!', null, 1.2);
+  shuffle(G.board, G.rng, G.spec.kinds);
+  syncDisp();
+  await settled();
+  return run === G.run;
 }
 
 /* ---------- levels ---------- */
@@ -844,9 +848,10 @@ function syncPause() {
 
 /* ---------- input ---------- */
 function cellAt(e) {
+  // The canvas can be drawn a little narrower or wider than it was laid out for; scale back to layout pixels.
   const b = cv.getBoundingClientRect();
-  const x = Math.floor((e.clientX - b.left - L.bx) / L.cs), y = Math.floor((e.clientY - b.top - L.by) / L.cs);
-  return at(x, y);
+  const px = (e.clientX - b.left) * (L.w / (b.width || L.w)), py = (e.clientY - b.top) * (L.h / (b.height || L.h));
+  return at(Math.floor((px - L.bx) / L.cs), Math.floor((py - L.by) / L.cs));
 }
 const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], a: [-1, 0], d: [1, 0], w: [0, -1], s: [0, 1] };
 function neighbor(i, [dx, dy]) { const [x, y] = xy(i); return at(x + dx, y + dy); }
@@ -895,7 +900,12 @@ addEventListener('keydown', e => {
     if (!G.kb) { G.kb = true; return; }
     const j = neighbor(G.cursor, dir);
     if (j < 0) return;
-    if (G.grabbed != null) { const from = G.grabbed; G.cursor = j; turn(from, j); }
+    if (G.grabbed != null) {
+      // The cursor follows the piece: onto the new cell when the swap works, back home when it slides back.
+      const from = G.grabbed;
+      if (swapKind(G.board, from, j)) G.cursor = j;
+      turn(from, j);
+    }
     else { G.cursor = j; G.sel = null; }
     return;
   }

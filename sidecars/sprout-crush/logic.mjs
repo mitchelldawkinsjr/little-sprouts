@@ -365,9 +365,8 @@ export function shuffle(board, rng, kinds = 6) {
     pieces.forEach((p, i) => { board[i] = p; });
     if (!findMatches(board).length && findMove(board)) return true;
   }
-  // Very unlucky: plant fresh pieces, keeping the powers.
-  const fresh = createBoard(rng, kinds);
-  fresh.forEach((p, i) => { if (!board[i]?.s) board[i] = p; });
+  // Very unlucky: plant a fresh board (the powers go too, so nothing can line up by itself).
+  createBoard(rng, kinds).forEach((p, i) => { board[i] = p; });
   return false;
 }
 
@@ -396,7 +395,7 @@ export function playTurn(board, rng, kinds, a, b) {
     made += plan.make.length;
     score += stepScore(plan.cells.size, steps, plan.make.length);
     fall(board, rng, kinds);
-    if (steps > 60) break;
+    if (steps > 500) break;
   }
   if (!findMove(board)) shuffle(board, rng, kinds);
   return { ok: true, picked, score, steps, made };
@@ -473,7 +472,7 @@ export function readSave(raw) {
 
 export function recordWin(save, level, stars) {
   return {
-    unlocked: Math.max(save.unlocked, level + 1),
+    unlocked: Math.min(999, Math.max(save.unlocked, level + 1)),
     stars: { ...save.stars, [level]: Math.max(save.stars[level] || 0, stars) },
   };
 }

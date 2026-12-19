@@ -230,6 +230,8 @@ test('saved progress survives junk and only ever goes up', () => {
   save = recordWin(save, 1, 1);
   assert.deepEqual(save, { unlocked: 2, stars: { 1: 2 } });
   assert.deepEqual(readSave(JSON.stringify(recordWin(save, 2, 3))), { unlocked: 3, stars: { 1: 2, 2: 3 } });
+  // The last level a save can hold still reads back.
+  assert.equal(readSave(JSON.stringify(recordWin(save, 999, 1))).unlocked, 999);
 });
 
 test('the shelf, controller, speech, discovery, and offline bundle include Sprout Crush', () => {
