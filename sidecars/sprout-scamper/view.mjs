@@ -268,10 +268,11 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
     for (let i = gateRows.length - 1; i >= 0; i--) {
       const row = gateRows[i];
       const z = run.distance - row.at;
-      const stale = z > 9 || z < -VIEW * 2;
+      const stale = z > 2 || z < -VIEW * 2;
       for (const { mesh, lane } of row.meshes) {
         mesh.position.set(lane * LANE, 0, z);
-        mesh.scale.set(1, reduced ? 1 : clamp((time - row.from) / 0.5, 0.02, 1), 1);
+        // Up they come, and down again behind the buddy, so they never block the picture.
+        mesh.scale.set(1, Math.min(reduced ? 1 : clamp((time - row.from) / 0.5, 0.02, 1), clamp((2 - z) / 1.6, 0.02, 1)), 1);
         if (stale) { mesh.visible = false; spare.push(mesh); }
       }
       if (stale) gateRows.splice(i, 1);

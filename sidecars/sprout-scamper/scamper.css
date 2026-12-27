@@ -75,13 +75,16 @@ h1{margin:2px 0 0;white-space:nowrap;font-size:clamp(1.7rem,8vmin,2.5rem);font-w
 .actions button:active{transform:translateY(2px)}
 .actions button:disabled{opacity:.6;cursor:wait}
 #how{margin:10px 0 0;font-size:.84rem;font-weight:650;color:#52705a}
-@media(min-width:720px),(orientation:landscape){
+@media(min-width:740px) and (min-height:600px){:root{font-size:18.5px}}
+@media(orientation:landscape){
   #menu{place-items:center start;padding:12px 12px 12px max(3vw,env(safe-area-inset-left),12px)}
   .card{width:min(440px,50vw)}
   #paces{left:auto;right:max(3vw,env(safe-area-inset-right),12px);transform:none}
 }
 @media(max-width:400px){.pill{padding:6px 10px}#paces button{padding:4px 10px}}
 @media(max-height:430px){
+  /* A short screen: the numbers go down the side, clear of the question. */
+  .pills{flex-direction:column;align-items:flex-start;gap:4px}.pill{min-height:36px;padding:4px 11px}
   .card{padding:9px 16px 11px;border-radius:22px}#how,#eyebrow{display:none}h1{font-size:1.75rem}
   #description{font-size:.88rem;margin-top:3px}#goal{margin-top:5px;padding:5px 10px;font-size:.85rem}#flowers{font-size:.95rem;margin-top:2px}
   .actions{margin-top:7px}.actions button{min-height:46px;padding:6px 16px}#score strong{font-size:1.2rem}
