@@ -489,6 +489,7 @@ function frame(now) {
     } else if (now - overAt > 1500) over();
   }
   if (noticeFor > 0 && (noticeFor -= dt) <= 0) notice('', 0);
+  if (phase !== 'run') view.warm();
   if (phase !== 'pause') view.draw(run, dt, { menu: phase === 'menu' || phase === 'loading' });
   drawSigns();
 }

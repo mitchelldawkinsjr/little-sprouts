@@ -37,8 +37,13 @@ export function join(parts) {
   return out;
 }
 
-const ball = new THREE.SphereGeometry(1, 12, 9);
-const small = new THREE.SphereGeometry(1, 7, 5);
+let ball = new THREE.SphereGeometry(1, 12, 9);
+let small = new THREE.SphereGeometry(1, 7, 5);
+/** Rounder shapes on a fast device, simpler ones on a small tablet. Call before making any model. */
+export function setDetail(rich) {
+  ball = rich ? new THREE.SphereGeometry(1, 12, 9) : new THREE.SphereGeometry(1, 8, 6);
+  small = rich ? new THREE.SphereGeometry(1, 7, 5) : new THREE.SphereGeometry(1, 5, 4);
+}
 const box = new THREE.BoxGeometry(1, 1, 1);
 const tube = (top, bottom, h, seg = 12) => new THREE.CylinderGeometry(top, bottom, h, seg);
 const cone = (r, h, seg = 8) => new THREE.ConeGeometry(r, h, seg);
@@ -175,11 +180,17 @@ export function modelOf(o) {
   return once(`bed${o.len}${o.ramp ? 'r' : ''}`, () => planter(o.len, o.ramp));
 }
 
+/** One of everything that can stand on the path, to make ahead of time. */
+export const EVERY_MODEL = [
+  ...['low', 'high', 'tall'].flatMap(kind => [0, 1, 2].map(look => ({ kind, look }))), { kind: 'pumpkin' },
+  ...[12, 18, 24].flatMap(len => [true, false].map(ramp => ({ kind: 'bed', len, ramp }))),
+];
+
 /* ---------- things to catch ---------- */
 
 export const dewdrop = () => join([
-  [new THREE.SphereGeometry(0.21, 12, 9), '#38c3f2', 0, 0, 0, { under: 0.85 }],
-  [cone(0.178, 0.3, 12), '#38c3f2', 0, 0.225, 0],
+  [ball, '#38c3f2', 0, 0, 0, { s: 0.21, under: 0.85 }],
+  [cone(0.178, 0.3, 8), '#38c3f2', 0, 0.225, 0],
   [small, '#ffffff', -0.08, 0.06, 0.16, { s: [0.05, 0.075, 0.04], under: 1 }],
 ]);
 export const GIFTS = {
