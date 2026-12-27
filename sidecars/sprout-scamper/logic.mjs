@@ -25,6 +25,9 @@ export const DROP_V = -17;        // sliding in the air drops the buddy to the g
 export const SLIDE_TIME = 0.68;
 export const STEER_V = 11.5;
 export const FLY_H = 3.7;
+export const CHASE_START = 3.2;   // seconds the boss shows at the start of a run
+export const CHASE_TIME = 6;      // and after a bump
+export const BOSS_FAR = 9;        // too far behind to see
 export const PLACE_LENGTH = 300;  // meters in each part of the garden
 
 export const LOW_H = 0.85;
@@ -32,11 +35,13 @@ export const HIGH_FROM = 0.95;    // a vine arch hangs from here up
 export const HIGH_TO = 2.6;
 const HALF = { low: 0.42, high: 0.34, tall: 0.62, pumpkin: 0.55 };
 
+// `grow` is the speed added for every 100 points, up to `top`. The room between things grows with it.
 export const PACES = Object.freeze([
-  { name: 'Easy', start: 7, grow: 0.8, top: 10.5, gap: 1.85 },
-  { name: 'Harder', start: 9.2, grow: 1, top: 14.5, gap: 1.42 },
-  { name: 'Very tough', start: 11.4, grow: 1.2, top: 18.5, gap: 1.16 },
+  { name: 'Easy', start: 7, grow: 0.35, top: 12.6, gap: 1.85 },
+  { name: 'Harder', start: 9.2, grow: 0.5, top: 18.2, gap: 1.42 },
+  { name: 'Very tough', start: 11.4, grow: 0.6, top: 22.2, gap: 1.16 },
 ]);
+export const LEVEL_POINTS = 200;  // every so many points the game says that the run got faster
 
 export const POWERS = Object.freeze({
   bees: { name: 'Bee friends', icon: '🐝', time: 9, note: 'Bees fetch every dewdrop.' },
@@ -71,10 +76,19 @@ export function makeRng(seed) {
   };
 }
 
-export function speedAt(distance, mode = 1) {
+/** How fast the buddy runs with this many points, in meters a second. */
+export function speedAt(points, mode = 1) {
   const p = PACES[pace(mode) - 1];
-  return Math.min(p.top, p.start + p.grow * distance / 100);
+  return Math.min(p.top, p.start + p.grow * Math.max(0, points) / 100);
 }
+/** The speed as a number to show: 1 at the start, one more for every LEVEL_POINTS, until the top speed. */
+export function speedLevel(points, mode = 1) {
+  const p = PACES[pace(mode) - 1];
+  const most = 1 + Math.ceil((p.top - p.start) / p.grow * 100 / LEVEL_POINTS - 1e-9);
+  return Math.min(most, 1 + Math.floor(Math.max(0, points) / LEVEL_POINTS));
+}
+/** About how fast the run will be when the buddy gets to `at`: a meter with its dewdrops is worth some 2 points. */
+const speedThere = (run, at) => speedAt(run.points + Math.max(0, at - run.distance) * 2, run.mode);
 
 export function makeRun({ mode = 1, learning = false, rng = Math.random } = {}) {
   mode = pace(mode);
@@ -82,7 +96,7 @@ export function makeRun({ mode = 1, learning = false, rng = Math.random } = {}) 
     mode, learning, rng,
     time: 0, distance: 0, v: PACES[mode - 1].start * 0.55,
     body: { lane: 0, x: 0, y: 0, vy: 0, slide: 0, hop: 0 },
-    hearts: MAX_HEARTS, grace: 0, goose: 0, over: false,
+    hearts: MAX_HEARTS, grace: 0, chase: CHASE_START, over: false,
     points: 0, bees: 0, puff: 0, sun: 0, bubble: false, soft: false,
     obs: [], drops: [], gifts: [],
     nextRow: 22, nextGift: 95, nextGate: learning ? FIRST_GATE : Infinity, quiz: null,
@@ -247,7 +261,7 @@ export function tierAt(distance, mode) {
 
 /** Put one piece on the path (tests use this to check each kind). Returns where it ends. */
 export function addPiece(run, name, at, tier = 2) {
-  const speed = speedAt(at, run.mode);
+  const speed = speedThere(run, at);
   return at + PIECES[name](run, at, speed * PACES[run.mode - 1].gap, speed, tier);
 }
 
@@ -255,7 +269,7 @@ function fillPath(run) {
   // While the gates are up the path past them stays clear.
   while (!run.quiz && run.nextRow < run.distance + VIEW) {
     const at = run.nextRow;
-    const speed = speedAt(at, run.mode);
+    const speed = speedThere(run, at);
     const gap = speed * PACES[run.mode - 1].gap;
     if (at > run.nextGate - 34) {
       // Room for the last piece to finish before the question.
@@ -398,7 +412,20 @@ export function givePower(run, kind) {
     }
   }
 }
-const flyingSpeed = run => speedAt(run.distance, run.mode) + 2;
+const flyingSpeed = run => speedAt(run.points, run.mode) + 2;
+
+/* ---------- the boss behind ---------- */
+
+/**
+ * How close the boss is behind the buddy, in meters. It shows at the start, comes close after a bump,
+ * and stays on the buddy's heels while there is one heart left. It never hurries a question.
+ */
+export function bossGap(run) {
+  if (run.over) return 0;
+  if (run.quiz || run.puff > 0) return BOSS_FAR;
+  if (run.chase > 0) return run.hearts < MAX_HEARTS ? 2.5 : 3.1;
+  return run.hearts === 1 ? 3.1 : BOSS_FAR;
+}
 
 /* ---------- question gates ---------- */
 
@@ -452,7 +479,7 @@ function targetSpeed(run) {
     }
     return GATE_SPEED;
   }
-  return speedAt(run.distance, run.mode) * (run.grace > 0.8 ? 0.6 : 1);
+  return speedAt(run.points, run.mode) * (run.grace > 0.8 ? 0.6 : 1);
 }
 
 /** Move the run on by dt seconds. Returns what happened: [{ type, ... }]. */
@@ -466,10 +493,10 @@ export function stepRun(run, dt) {
     const want = targetSpeed(run);
     run.v += clamp(want - run.v, -16 * t, 7 * t);
     if (run.quiz?.stage === 'open' && want === 0) run.v = 0;
-    const before = run.distance;
+    const before = run.distance, level = speedLevel(run.points, run.mode);
     run.distance += run.v * t;
     run.points += run.v * t * (run.sun > 0 ? 2 : 1);
-    for (const k of ['bees', 'sun', 'grace', 'goose']) run[k] = Math.max(0, run[k] - t);
+    for (const k of ['bees', 'sun', 'grace', 'chase']) run[k] = Math.max(0, run[k] - t);
     if (b.hop > 0) b.hop = Math.max(0, b.hop - t);
     if (run.puff > 0) {
       run.puff = Math.max(0, run.puff - t);
@@ -517,6 +544,8 @@ export function stepRun(run, dt) {
       events.push({ type: 'power', kind: g.kind });
     }
 
+    if (speedLevel(run.points, run.mode) > level) events.push({ type: 'faster', level: speedLevel(run.points, run.mode) });
+
     const q = run.quiz;
     if (!q && run.distance >= run.nextGate && run.puff <= 0 && !run.soft) {
       // The game answers with openGates or skipGates.
@@ -546,7 +575,7 @@ function bump(run, events, o) {
   }
   run.hearts--;
   run.grace = 1.7;
-  run.goose = 6;
+  run.chase = CHASE_TIME;
   events.push({ type: 'bump', id: o?.id });
   if (run.hearts <= 0) {
     run.over = true;

@@ -249,22 +249,6 @@ export function flowerBed() {
   return join(parts);
 }
 
-/* ---------- the goose ---------- */
-
-export function goose() {
-  return {
-    body: join([
-      [ball, '#ffffff', 0, 0.62, 0, { s: [0.32, 0.32, 0.46], under: 0.86 }], [cone(0.17, 0.34, 8), '#ffffff', 0, 0.74, -0.5, { r: [-1.9, 0, 0] }],
-      [tube(0.1, 0.15, 0.62, 10), '#ffffff', 0, 1.02, 0.32, { r: [0.12, 0, 0], under: 0.86 }],
-      [ball, '#ffffff', 0, 1.36, 0.38, { s: [0.16, 0.16, 0.19] }], [cone(0.085, 0.26, 8), '#ff9a2e', 0, 1.33, 0.62, { r: [Math.PI / 2, 0, 0] }],
-      [small, '#2c2a28', -0.12, 1.41, 0.47, { s: 0.032 }], [small, '#2c2a28', 0.12, 1.41, 0.47, { s: 0.032 }],
-      [ring(0.14, 0.05), '#ff6b8f', 0, 1.1, 0.33, { r: [1.45, 0, 0] }],
-    ]),
-    wing: join([[ball, '#eef3f7', 0, -0.16, 0, { s: [0.07, 0.24, 0.34] }]]),
-    foot: join([[tube(0.03, 0.03, 0.3, 6), '#ff9a2e', 0, -0.15, 0], [small, '#ff9a2e', 0, -0.3, 0.07, { s: [0.11, 0.03, 0.15] }]]),
-  };
-}
-
 /* ---------- the garden on both sides ---------- */
 
 export const CHUNK = 44;
