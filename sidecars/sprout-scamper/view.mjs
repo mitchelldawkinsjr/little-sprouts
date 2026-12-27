@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { makeBuddy } from '../../lib/buddy3d.mjs?v=gear2';
 import { resolveAutoQuality, pixelRatioCap, rendererOptions } from '../../lib/device-tier.mjs?v=low-end1';
-import { CHUNK, GATE_COLORS, GIFTS, bee, cloud, dewdrop, flowerBed, flowerGate, gardenChunk, goose as gooseParts, modelOf, puffBall } from './kit.mjs?v=1';
+import { CHUNK, EVERY_MODEL, GATE_COLORS, GIFTS, bee, cloud, dewdrop, flowerBed, flowerGate, gardenChunk, goose as gooseParts, modelOf, puffBall, setDetail } from './kit.mjs?v=1';
 import { FLY_H, LANE, SLIDE_TIME, VIEW, clamp, floorAt, placeAt, spotOf } from './logic.mjs?v=1';
 
 const BEND = 0.0034;     // the garden curves away, like the top of a little hill
@@ -20,6 +20,7 @@ const LOOKS = [
 export function makeView(canvas, { embedded = false, reduced = false, renderer: given = null, tier: forced = '' } = {}) {
   const tier = forced || resolveAutoQuality({ embedded });
   const rich = tier !== 'performance';
+  setDetail(rich);
   const renderer = given || new THREE.WebGLRenderer({ canvas, ...rendererOptions(tier) });
   if (!given) renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, pixelRatioCap(tier)));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -117,6 +118,7 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
   const tone = new THREE.Color();
 
   const gateModels = [];
+  const gateModel = i => (gateModels[i] ||= flowerGate(i));
   const gateRows = []; // { at, meshes: [{ mesh, lane }] }
   let bedModel = null;
 
@@ -259,7 +261,7 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
       const row = { at: q.at, meshes: [] };
       for (const lane of [-1, 0, 1]) {
         const gate = q.gates.find(g => g.lane === lane);
-        const geo = gate ? (gateModels[lane + 1] ||= flowerGate(lane + 1)) : (bedModel ||= flowerBed());
+        const geo = gate ? gateModel(lane + 1) : (bedModel ||= flowerBed());
         row.meshes.push({ lane, mesh: thing(geo) });
       }
       row.from = time;
@@ -360,6 +362,10 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
     if (bitMesh.instanceColor) bitMesh.instanceColor.needsUpdate = true;
   }
 
+  // Models are made one at a time while a card is up, so nothing new holds up a frame in the run.
+  const ahead = [1, 2, 3].map(p => () => chunkOf(p)).concat(EVERY_MODEL.map(o => () => modelOf(o)), Object.keys(GIFTS).map(k => () => giftModel(k)),
+    [0, 1, 2].map(i => () => gateModel(i)), () => (bedModel ||= flowerBed()));
+
   const eye = new THREE.Vector3(), look = new THREE.Vector3();
   let width = 1, height = 1, inset = { x: 0, y: 0 };
   function drawCamera(run, dt, { menu = false } = {}) {
@@ -405,6 +411,8 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
     camera, renderer, scene, setBuddy, effect, screenAt,
     /** Shift the start and end pictures so the buddy is clear of the card (CSS pixels). */
     setInset(x, y) { inset = { x, y }; },
+    /** Make the next model that is not made yet. */
+    warm() { ahead.shift()?.(); },
     /** Forget the last run: the next frame jumps straight to where things are. */
     reset() {
       fresh = true;
