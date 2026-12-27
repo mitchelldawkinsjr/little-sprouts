@@ -169,6 +169,21 @@ async function learning(size) {
   inside(await frame.locator('.card').boundingBox(), size, 'the end card');
   apart(await frame.locator('.card').boundingBox(), await frame.locator('#paces').boundingBox(), size, 'the end card and the pace buttons');
   await shot(page, `${size.name}-end`);
+  // Leaving in the middle of a question leaves nothing of it behind in the next run.
+  await frame.locator('#play').click();
+  await running(frame);
+  await calm(frame);
+  await frame.evaluate(() => { const { run } = window.__scamper; run.nextGate = run.distance; });
+  await frame.locator('#question').waitFor({ state: 'visible' });
+  await frame.locator('#pause').click();
+  await frame.locator('#home').click();
+  await frame.locator('#play').click();
+  await running(frame);
+  assert.equal(await frame.locator('.sign').count(), 0);
+  assert.equal(await frame.locator('#question').isVisible(), false);
+  await calm(frame);
+  await frame.evaluate(() => { const { run } = window.__scamper; run.hearts = 1; run.grace = 0; for (const lane of [-1, 0, 1]) run.obs.push({ id: ++run.serial, kind: 'tall', lane, at: run.distance + 3, look: 0, born: 0, hit: false }); });
+  await frame.waitForFunction(() => window.__scamper.phase === 'over');
   await frame.locator('#stars').click();
   await page.waitForFunction(() => heard.some(m => m.type === 'finish'));
   await context.close();
