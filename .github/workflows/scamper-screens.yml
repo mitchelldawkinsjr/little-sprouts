@@ -30,12 +30,11 @@ jobs:
       - name: Keep the pictures and the log on this branch
         if: always()
         run: |
-          mkdir -p screens
-          cp tools/browser/artifacts/*.png screens/ || true
-          mv screens-${{ matrix.browser }}.log screens/
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add -f screens
-          git commit -m "Screens" || exit 0
-          git pull --rebase origin sprout-scamper-screens
-          git push
+          for i in 1 2 3 4; do
+            git fetch origin sprout-scamper-screens && git reset -q --hard origin/sprout-scamper-screens
+            mkdir -p screens && cp tools/browser/artifacts/*.png screens/ && cp screens-${{ matrix.browser }}.log screens/
+            git add -f screens && git commit -qm "Screens $GITHUB_RUN_ID ${{ matrix.browser }}" && git push && break
+            sleep 5
+          done
