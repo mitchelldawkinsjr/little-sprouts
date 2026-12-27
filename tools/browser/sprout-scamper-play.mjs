@@ -17,7 +17,7 @@ const server = spawn(process.execPath, ['server/serve.mjs'], {
 });
 const GAME = `${origin}/sidecars/sprout-scamper/index.html?debug`;
 // A stand-in for the app around the game. It grades picks the way the app does and keeps every message.
-const HOST = `<!doctype html><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%;display:block}</style>
+const HOST = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%;display:block}</style>
 <iframe src="${GAME}"></iframe><script>
   const Q = { source: 'sprouts-sidecar', type: 'ask', prompt: 'How many strawberries? Count them!', round: 0, level: 1, sound: true, buddy: 'bunny',
     show: '<div class="countrow">' + '<span>🍓</span>'.repeat(4) + '</div>',
@@ -129,7 +129,7 @@ async function learning(size) {
   assert.equal(await frame.locator('.answer').count(), 3);
   assert.ok(await page.evaluate(() => heard.some(m => m.type === 'show' && /^Yes! /.test(m.cheer))), 'the app is told to say the question');
   // Closer, so the signs on the gates can be read, but nothing picked yet.
-  await frame.evaluate(() => { const { run } = window.__scamper; run.quiz.at = run.distance + 13; });
+  await frame.evaluate(() => { const { run } = window.__scamper; run.distance = run.quiz.at - 13; });
   await page.waitForTimeout(1500);
   await shot(page, `${size.name}-question`);
   for (const pill of await frame.locator('.pill:visible').evaluateAll(list => list.map(n => n.getBoundingClientRect().toJSON()))) apart(panel, pill, size, 'the question and the numbers at the top');
