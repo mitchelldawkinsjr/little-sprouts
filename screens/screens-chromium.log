@@ -2,7 +2,7 @@
 > test:scamper
 > node sprout-scamper-play.mjs
 
-chromium frames in a second: 63
+chromium frames in a second: 62
 chromium phone: cards, buttons and swipes
 chromium small-phone: cards, buttons and swipes
 chromium phone-sideways: cards, buttons and swipes
