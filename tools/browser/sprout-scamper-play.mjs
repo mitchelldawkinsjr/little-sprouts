@@ -132,6 +132,7 @@ async function learning(size) {
   await frame.evaluate(() => { const { run } = window.__scamper; run.quiz.at = run.distance + 13; });
   await page.waitForTimeout(1500);
   await shot(page, `${size.name}-question`);
+  for (const pill of await frame.locator('.pill:visible').evaluateAll(list => list.map(n => n.getBoundingClientRect().toJSON()))) apart(panel, pill, size, 'the question and the numbers at the top');
   for (const box of await frame.locator('.answer').evaluateAll(list => list.map(n => n.getBoundingClientRect().toJSON()))) inside(box, size, 'an answer');
   for (const pad of await frame.locator('.vg-btn').evaluateAll(list => list.filter(n => getComputedStyle(n).display !== 'none').map(n => n.getBoundingClientRect().toJSON()))) apart(panel, pad, size, 'the question and a round button');
   // Slow machines draw only a few frames a second here, so skip most of the walk up to the gates.

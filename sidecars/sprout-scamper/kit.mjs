@@ -225,7 +225,7 @@ export function flowerGate(which) {
     if (i % 2) parts.push([small, '#5fae45', Math.cos(a) * 0.95, 2 + Math.sin(a) * 0.95, 0.02, { s: 0.2 }]);
     else parts.push(...flower(Math.cos(a) * 0.95, 2 + Math.sin(a) * 0.95, 0.12, 0.15, color));
   }
-  parts.push([box, '#fff9ea', 0, 1.95, 0.05, { s: [1.5, 0.82, 0.08], under: 0.95 }], [box, color, 0, 1.5, 0.05, { s: [1.56, 0.1, 0.12] }]);
+  parts.push([box, '#ffffff', 0, 1.95, 0.05, { s: [1.5, 0.82, 0.08], under: 1 }], [box, color, 0, 1.5, 0.05, { s: [1.56, 0.1, 0.12] }]);
   return join(parts);
 }
 /** A round flower bed that fills a lane with no answer in it. */
