@@ -2,7 +2,7 @@
 > test:scamper
 > node sprout-scamper-play.mjs
 
-webkit frames in a second: 48
+webkit frames in a second: 51
 webkit phone: cards, buttons and swipes
 webkit small-phone: cards, buttons and swipes
 webkit phone-sideways: cards, buttons and swipes
