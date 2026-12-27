@@ -221,6 +221,13 @@ async function keysAndController() {
   await running(page);
   assert.equal(await run('stats.jumps'), hops + 1, 'the A that closes the pause card is not a hop');
   await shot(page, 'computer-run');
+  // The start card opens on Start running, so A starts the run.
+  await page.keyboard.press('p');
+  await page.locator('#home').click();
+  await pad([]);
+  await pad([0]);
+  await pad([]);
+  await running(page);
   await context.close();
 }
 
