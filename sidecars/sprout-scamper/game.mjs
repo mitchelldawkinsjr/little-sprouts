@@ -511,7 +511,8 @@ function happened(e, now) {
   else if (e.type === 'power') notice(`${POWERS[e.kind].icon} ${POWERS[e.kind].name}! ${POWERS[e.kind].note}`, 2, true);
   else if (e.type === 'popped') notice('Pop! The bubble took that one.');
   else if (e.type === 'bump' && run.hearts > 0) notice(run.hearts === 1 ? `One heart left! ${bossName(boss)} is right behind you!` : `Oops! Here comes ${bossName(boss)}!`);
-  else if (e.type === 'faster' && !run.quiz) { sfx('whoosh'); notice(`⚡ Speed ${e.level}!`, 1.2, true); }
+  // Never over a hint or a warning: the number by the score shows it too.
+  else if (e.type === 'faster' && !run.quiz && noticeFor <= 0) { sfx('whoosh'); notice(`⚡ Speed ${e.level}!`, 1.2, true); }
   else if (e.type === 'place') notice(`Welcome to the ${PLACES[e.place]}!`, 2.2, true);
   else if (e.type === 'gate') { gateSince = now; neededAt = 0; }
   else if (e.type === 'pick') {
