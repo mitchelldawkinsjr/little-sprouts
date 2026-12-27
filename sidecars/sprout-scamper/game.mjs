@@ -232,7 +232,7 @@ function describe() {
 }
 function menu() {
   run = makeRun({ mode });
-  shown = null;
+  hideQuestion();
   view.reset();
   $('eyebrow').textContent = context === 'learning' ? 'LITTLE SPROUTS · LEARNING PLAY' : 'LITTLE SPROUTS · ARCADE PLAY';
   $('headline').textContent = 'Sprout Scamper';
@@ -252,7 +252,7 @@ let learning = false;
 function start(withQuestions) {
   learning = withQuestions;
   run = makeRun({ mode, learning });
-  shown = null;
+  hideQuestion();
   heartsShown = -1;
   hints = newcomer ? { low: false, high: false, tall: false } : null;
   view.reset();
@@ -293,7 +293,7 @@ function over() {
   save = result.save;
   newcomer = false;
   store();
-  shown = null;
+  hideQuestion();
   const grew = result.grew[0];
   $('eyebrow').textContent = `${PLACES[placeAt(run.distance)].toUpperCase()} · ${PACES[mode - 1].name.toUpperCase()}`;
   $('headline').textContent = result.best ? 'A new best!' : 'What a run!';

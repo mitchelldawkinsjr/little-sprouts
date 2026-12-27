@@ -406,7 +406,15 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
     /** Shift the start and end pictures so the buddy is clear of the card (CSS pixels). */
     setInset(x, y) { inset = { x, y }; },
     /** Forget the last run: the next frame jumps straight to where things are. */
-    reset() { fresh = true; tumble = shake = stretch = lean = 0; bits.length = 0; },
+    reset() {
+      fresh = true;
+      tumble = shake = stretch = lean = 0;
+      bits.length = 0;
+      const old = [...[...things.values()].map(t => t.mesh), ...gateRows.flatMap(row => row.meshes.map(m => m.mesh))];
+      for (const mesh of old) { mesh.visible = false; spare.push(mesh); }
+      things.clear();
+      gateRows.length = 0;
+    },
     resize(w, h) {
       width = Math.max(1, w); height = Math.max(1, h);
       camera.aspect = width / height;
