@@ -15,7 +15,7 @@ import { buddyKind } from '../../lib/buddy3d.mjs?v=gear2';
 import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
 import { localQuestion, normalizeQuestion } from '../roll/quiz.mjs?v=roll1';
 import {
-  FLOWERS, GOALS, LANES, MAX_HEARTS, PACES, PLACES, POWERS, POWER_IDS, givePower, jump, makeRun, markGate, openGates, pace, readSave,
+  FLOWERS, GOALS, LANES, MAX_HEARTS, PACES, PLACES, POWERS, POWER_IDS, givePower, jump, makeRun, markGate, openGates, pace, placeAt, readSave,
   recordRun, skipGates, slide, spotOf, statOf, steer, stepRun,
 } from './logic.mjs?v=1';
 import { GATE_COLORS, makeView } from './view.mjs?v=1';
@@ -295,7 +295,7 @@ function over() {
   store();
   shown = null;
   const grew = result.grew[0];
-  $('eyebrow').textContent = `${PLACES[Math.floor(run.distance / 300) % PLACES.length].toUpperCase()} · ${PACES[mode - 1].name.toUpperCase()}`;
+  $('eyebrow').textContent = `${PLACES[placeAt(run.distance)].toUpperCase()} · ${PACES[mode - 1].name.toUpperCase()}`;
   $('headline').textContent = result.best ? 'A new best!' : 'What a run!';
   $('description').textContent = 'The goose caught up. It only wanted a cuddle.';
   $('score').innerHTML = [[result.points, 'points'], [Math.floor(run.distance), 'meters'], [run.stats.drops, 'dewdrops']]
@@ -420,7 +420,7 @@ addEventListener('message', e => {
     sound = msg.sound !== false;
     view?.setBuddy(buddyKind(msg.buddy));
     // Until the learner picks a pace, start at their own level.
-    if (!chosenPace && phase !== 'run') mode = pace(Number(msg.level));
+    if (!chosenPace && !context) mode = pace(Number(msg.level));
     settle('learning');
   } else if (msg.type === 'arcade') {
     view?.setBuddy(buddyKind(msg.buddy));

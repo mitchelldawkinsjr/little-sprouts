@@ -14,11 +14,6 @@
   <main aria-label="Sprout Scamper">
     <canvas id="world" tabindex="0" aria-label="A garden path with three lanes. Your garden buddy runs ahead. Move left and right, hop over pots, and slide under vines."></canvas>
     <div id="signs" aria-hidden="true"></div>
-    <nav id="paces" aria-label="How fast" data-pad-menu data-touch-ignore hidden>
-      <button type="button" value="1" aria-pressed="true">1 <small>Easy</small></button>
-      <button type="button" value="2" aria-pressed="false">2 <small>Harder</small></button>
-      <button type="button" value="3" aria-pressed="false">3 <small>Very tough</small></button>
-    </nav>
     <header id="hud" hidden>
       <div class="pills">
         <div class="pill" id="points-pill"><strong id="points">0</strong><span>pts</span></div>
@@ -55,6 +50,12 @@
         <p id="how"></p>
       </div>
     </section>
+    <!-- After the card, so a controller starts on the card's first button. -->
+    <nav id="paces" aria-label="How fast" data-pad-menu data-touch-ignore hidden>
+      <button type="button" value="1" aria-pressed="true">1 <small>Easy</small></button>
+      <button type="button" value="2" aria-pressed="false">2 <small>Harder</small></button>
+      <button type="button" value="3" aria-pressed="false">3 <small>Very tough</small></button>
+    </nav>
     <div id="count" hidden><strong id="count-digit"></strong></div>
   </main>
   <script type="module" src="./game.mjs?v=1"></script>
