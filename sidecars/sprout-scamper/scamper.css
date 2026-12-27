@@ -42,6 +42,8 @@ button:focus-visible,.pad-focus{outline:4px solid #ff8a1f;outline-offset:3px}
 .shape.star{clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 94%,50% 73%,21% 94%,32% 57%,2% 35%,39% 35%)}
 .shape.hexagon{clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
 .swatch{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid #0002;background:var(--fill)}
+/* The round buttons are drawn by lib/touch-controls.mjs: white arrows with a soft edge. */
+.vg-btn{color:#fff!important;text-shadow:0 2px 0 #0005;font-family:system-ui,sans-serif}
 #signs{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .sign{position:absolute;left:0;top:0;width:96px;height:52px;margin:-26px 0 0 -48px;display:flex;align-items:center;justify-content:center;gap:4px;font-weight:850;font-size:24px;line-height:1;text-align:center;overflow-wrap:anywhere;transform-origin:50% 50%}
 .sign.long{font-size:16px}
@@ -58,7 +60,7 @@ button:focus-visible,.pad-focus{outline:4px solid #ff8a1f;outline-offset:3px}
 #menu{position:absolute;inset:0;display:grid;place-items:end center;padding:64px 12px max(12px,env(safe-area-inset-bottom));pointer-events:none}
 .card{pointer-events:auto;width:min(440px,100%);max-height:100%;overflow:auto;padding:14px 20px 16px;border-radius:28px;background:#fffdf4f5;box-shadow:0 7px 0 #2b5a3640,0 18px 50px #173a2240;text-align:center}
 #eyebrow{margin:0;font-size:.7rem;font-weight:850;letter-spacing:.1em;color:#8a5a1a}
-h1{margin:2px 0 0;font-size:clamp(1.9rem,8vmin,3rem);font-weight:900;letter-spacing:-.035em;line-height:1.05;color:#2f7a3f}
+h1{margin:2px 0 0;white-space:nowrap;font-size:clamp(1.7rem,8vmin,2.5rem);font-weight:900;letter-spacing:-.035em;line-height:1.05;color:#2f7a3f}
 #description{margin:6px auto 0;max-width:34ch;font-weight:650}
 #goal{margin:8px 0 0;padding:7px 12px;border-radius:14px;background:#e9f6d9;font-weight:750;font-size:.95rem}
 #goal b{color:#a4530b}
@@ -78,7 +80,7 @@ h1{margin:2px 0 0;font-size:clamp(1.9rem,8vmin,3rem);font-weight:900;letter-spac
   .card{width:min(440px,50vw)}
   #paces{left:auto;right:max(3vw,env(safe-area-inset-right),12px);transform:none}
 }
-@media(max-width:400px){.pill{padding:6px 10px}#points-pill span{display:none}#paces button{padding:4px 10px}}
+@media(max-width:400px){.pill{padding:6px 10px}#paces button{padding:4px 10px}}
 @media(max-height:430px){
   .card{padding:9px 16px 11px;border-radius:22px}#how,#eyebrow{display:none}h1{font-size:1.75rem}
   #description{font-size:.88rem;margin-top:3px}#goal{margin-top:5px;padding:5px 10px;font-size:.85rem}#flowers{font-size:.95rem;margin-top:2px}
