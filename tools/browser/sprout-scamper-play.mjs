@@ -134,14 +134,19 @@ async function learning(size) {
   await shot(page, `${size.name}-question`);
   for (const box of await frame.locator('.answer').evaluateAll(list => list.map(n => n.getBoundingClientRect().toJSON()))) inside(box, size, 'an answer');
   for (const pad of await frame.locator('.vg-btn').evaluateAll(list => list.filter(n => getComputedStyle(n).display !== 'none').map(n => n.getBoundingClientRect().toJSON()))) apart(panel, pad, size, 'the question and a round button');
+  // Slow machines draw only a few frames a second here, so skip most of the walk up to the gates.
+  await frame.evaluate(() => { const { run } = window.__scamper; run.distance = Math.max(run.distance, run.quiz.at - 5.3); });
   await frame.waitForFunction(() => window.__scamper.run.v === 0);
   assert.equal(await page.evaluate(() => heard.filter(m => m.type === 'pick').length), 0, 'waiting never counts as an answer');
 
   const press = label => frame.locator('.answer', { hasText: label }).click();
+  const closer = () => frame.evaluate(() => { const { run } = window.__scamper; run.distance = Math.max(run.distance, run.quiz.at - 1); });
   await press('3');
+  await closer();
   await frame.waitForFunction(() => document.querySelectorAll('button.answer').length === 2);
   assert.equal(await frame.evaluate(() => window.__scamper.run.hearts), 1, 'a wrong gate costs no heart');
   await press('4');
+  await closer();
   await frame.locator('#question').waitFor({ state: 'hidden' });
   assert.equal(await frame.evaluate(() => window.__scamper.run.hearts), 2, 'a right gate gives a heart');
   assert.deepEqual(await page.evaluate(() => heard.filter(m => m.type === 'pick').map(m => m.index)), [0, 1]);
@@ -254,6 +259,8 @@ try {
   browser = await ({ chromium, webkit }[engine]).launch({ headless: true, args: engine === 'chromium' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [] });
   const probe = await browser.newPage();
   const webgl = await probe.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
+  // How fast this machine draws, so a slow one is easy to tell from a stuck game.
+  console.log(`${engine} frames in a second: ${await probe.evaluate(() => new Promise(done => { let n = 0; const t = performance.now(); (function f() { n++; performance.now() - t > 1000 ? done(n) : requestAnimationFrame(f); })(); }))}`);
   await probe.close();
   if (!webgl) console.log(`${engine} has no WebGL 2 on this machine: Sprout Scamper was not played in it.`);
   else {
