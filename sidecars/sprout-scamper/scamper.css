@@ -12,6 +12,10 @@ button:focus-visible,.pad-focus{outline:4px solid #ff8a1f;outline-offset:3px}
 .pill,#pause{min-height:42px;padding:6px 13px;border-radius:21px;background:#fffdf4f2;box-shadow:0 3px 0 #2b5a3630;display:flex;align-items:center;gap:6px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pill span{font-size:.78rem;color:#52705a}
 .pill strong{font-size:1.15rem}
+#speed{font-size:.92rem;color:#a4530b}
+#speed.up{animation:faster .7s ease-out}
+@keyframes faster{30%{transform:scale(1.7)}}
+@media(prefers-reduced-motion:reduce){#speed.up{animation:none}}
 #hearts{color:#e8405a;letter-spacing:2px;font-size:1.15rem}
 #hearts i{color:#d9d5c6;font-style:normal}
 .power{background:#fff3c4}
@@ -58,7 +62,7 @@ button:focus-visible,.pad-focus{outline:4px solid #ff8a1f;outline-offset:3px}
 #paces button small{font-weight:750}
 #paces button[aria-pressed=true]{background:#2f7a3f;color:#fffdf4}
 #menu{position:absolute;inset:0;display:grid;place-items:end center;padding:64px 12px max(12px,env(safe-area-inset-bottom));pointer-events:none}
-.card{pointer-events:auto;width:min(440px,100%);max-height:100%;overflow:auto;padding:14px 20px 16px;border-radius:28px;background:#fffdf4f5;box-shadow:0 7px 0 #2b5a3640,0 18px 50px #173a2240;text-align:center}
+.card,.builder{pointer-events:auto;width:min(440px,100%);max-height:100%;overflow:auto;padding:14px 20px 16px;border-radius:28px;background:#fffdf4f5;box-shadow:0 7px 0 #2b5a3640,0 18px 50px #173a2240;text-align:center}
 #eyebrow{margin:0;font-size:.7rem;font-weight:850;letter-spacing:.1em;color:#8a5a1a}
 h1{margin:2px 0 0;white-space:nowrap;font-size:clamp(1.7rem,8vmin,2.5rem);font-weight:900;letter-spacing:-.035em;line-height:1.05;color:#2f7a3f}
 #description{margin:6px auto 0;max-width:34ch;font-weight:650}
@@ -74,18 +78,29 @@ h1{margin:2px 0 0;white-space:nowrap;font-size:clamp(1.7rem,8vmin,2.5rem);font-w
 .actions .primary{background:#ff8a1f;color:#321a00;font-size:1.15rem;box-shadow:0 4px 0 #b85a07}
 .actions button:active{transform:translateY(2px)}
 .actions button:disabled{opacity:.6;cursor:wait}
+#builder-title{margin:0;font-size:1.35rem;font-weight:900;line-height:1.1;color:#2f7a3f}
+#bossName{margin:0;font-weight:850;font-size:1.05rem;color:#a4530b}
+#presets{display:flex;justify-content:center;gap:6px;margin:6px 0 8px}
+#presets button{flex:0 1 48px;min-width:0;height:44px;padding:0;border-radius:14px;background:#e3f3d3;font-size:1.5rem;line-height:1}
+#presets .on{background:#ffd84d;box-shadow:0 3px 0 #c79a12}
+#picks{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
+.pick{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:2px}
+.pick:last-child{grid-column:1/-1;justify-self:center;width:calc(50% - 6px)}
+.pick button{height:44px;padding:0 0 4px;border-radius:14px;background:#2f7a3f;color:#fffdf4;font-size:1.6rem;line-height:1}
+.pick .what{min-width:0;font-weight:800;font-size:.86rem;line-height:1.1}
+.pick small{display:block;font-size:.68rem;font-weight:750;color:#52705a}
 #how{margin:10px 0 0;font-size:.84rem;font-weight:650;color:#52705a}
 @media(min-width:740px) and (min-height:600px){:root{font-size:18.5px}}
 @media(orientation:landscape){
   #menu{place-items:center start;padding:12px 12px 12px max(3vw,env(safe-area-inset-left),12px)}
-  .card{width:min(440px,50vw)}
+  .card,.builder{width:min(440px,50vw)}
   #paces{left:auto;right:max(3vw,env(safe-area-inset-right),12px);transform:none}
 }
-@media(max-width:400px){.pill{padding:6px 10px}#paces button{padding:4px 10px}}
+@media(max-width:400px){.builder{padding:12px 12px 14px}#picks{gap:6px 8px}.pick{grid-template-columns:36px 1fr 36px;gap:0}.pick .what{font-size:.8rem}.pill{padding:6px 10px}#paces button{padding:4px 10px}}
 @media(max-height:430px){
   /* A short screen: the numbers go down the side, clear of the question. */
   .pills{flex-direction:column;align-items:flex-start;gap:4px}.pill{min-height:36px;padding:4px 11px}
-  .card{padding:9px 16px 11px;border-radius:22px}#how,#eyebrow{display:none}h1{font-size:1.75rem}
+  .card,.builder{padding:9px 16px 11px;border-radius:22px}#builder-title{display:none}#presets{margin:3px 0 5px}#picks{gap:4px 10px}#presets button,.pick button{height:40px}#how,#eyebrow{display:none}h1{font-size:1.75rem}
   #description{font-size:.88rem;margin-top:3px}#goal{margin-top:5px;padding:5px 10px;font-size:.85rem}#flowers{font-size:.95rem;margin-top:2px}
   .actions{margin-top:7px}.actions button{min-height:46px;padding:6px 16px}#score strong{font-size:1.2rem}
   #question{top:max(6px,env(safe-area-inset-top));width:min(560px,calc(100% - 330px));min-width:300px;padding:6px 9px}.answer{min-height:44px}#ask-note{display:none}#hear{width:44px;height:38px}

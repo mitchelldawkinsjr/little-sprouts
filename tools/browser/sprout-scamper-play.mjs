@@ -68,12 +68,39 @@ async function ownPage(size) {
   apart(card, await page.locator('#paces').boundingBox(), size, 'the card and the pace buttons');
   await shot(page, `${size.name}-start`);
 
+  // Build your boss: the card fits, a tap changes the boss, and it is kept for the next visit.
+  await page.locator('#build').click();
+  const builder = page.locator('#builder');
+  await builder.waitFor();
+  assert.equal(await page.locator('.card').isVisible(), false);
+  inside(await builder.boundingBox(), size, 'the boss builder');
+  assert.ok(await builder.evaluate(el => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), `${engine} ${size.name}: the whole builder shows without scrolling`);
+  for (const box of await builder.locator('button').evaluateAll(list => list.map(n => n.getBoundingClientRect().toJSON()))) {
+    inside(box, size, 'a builder button');
+    assert.ok(box.width >= 36 && box.height >= 40, `${engine} ${size.name}: builder buttons are big enough to tap: ${JSON.stringify(box)}`);
+  }
+  // Whole words, for early readers: no part name runs past its box.
+  for (const what of await page.evaluate(() => [...document.querySelectorAll('.pick')].flatMap(row => Array.from({ length: 8 }, () => {
+    row.lastElementChild.click();
+    const el = row.querySelector('.what');
+    return { text: el.textContent, wide: el.scrollWidth, box: el.clientWidth };
+  })))) assert.ok(what.wide <= what.box, `${engine} ${size.name}: ${JSON.stringify(what)}`);
+  await page.getByRole('button', { name: 'Shark' }).click();
+  await page.getByRole('button', { name: 'Next Color' }).click();
+  await page.waitForTimeout(700);
+  await shot(page, `${size.name}-builder`);
+  await page.locator('#done').click();
+  assert.deepEqual(await page.evaluate(() => [window.__scamper.boss.head, JSON.parse(localStorage.getItem('sprouts-boss-v1')).color]), ['shark', 'teal']);
+  assert.match(await page.locator('#description').textContent(), /Bitey Finn/);
+
   await page.locator('#play').click();
   await running(page);
+  await page.waitForTimeout(900);
+  await shot(page, `${size.name}-chase`);
   // A stretch of garden with a bit of everything, for the picture.
   await page.evaluate(() => {
     const { run } = window.__scamper;
-    run.obs = []; run.drops = []; run.gifts = []; run.nextRow = 1e9; run.nextGift = 1e9; run.goose = 0;
+    run.obs = []; run.drops = []; run.gifts = []; run.nextRow = 1e9; run.nextGift = 1e9; run.chase = 0;
     const at = run.distance + 9;
     const put = (kind, lane, d, look = 0, more = {}) => run.obs.push({ id: ++run.serial, kind, lane, at: at + d, look, born: 0, hit: false, ...more });
     put('low', -1, 9, 1); put('tall', 1, 12, 2); put('high', 0, 19); put('bed', -1, 22, 0, { len: 18, ramp: true }); put('pumpkin', 1, 40); put('low', 0, 34);
@@ -164,11 +191,20 @@ async function learning(size) {
     run.body.y = 0;
     for (const lane of [-1, 0, 1]) run.obs.push({ id: ++run.serial, kind: 'tall', lane, at: run.distance + 6, look: 0, born: 0, hit: false });
   });
+  await frame.waitForFunction(() => window.__scamper.run.over);
+  await page.waitForTimeout(1300);
+  await shot(page, `${size.name}-munch`);
   await frame.waitForFunction(() => window.__scamper.phase === 'over');
   await page.waitForTimeout(1500);
   inside(await frame.locator('.card').boundingBox(), size, 'the end card');
   apart(await frame.locator('.card').boundingBox(), await frame.locator('#paces').boundingBox(), size, 'the end card and the pace buttons');
   await shot(page, `${size.name}-end`);
+  // A new boss can be built from here too, and it comes back to the same card.
+  await frame.locator('#build').click();
+  await frame.getByRole('button', { name: 'Octopus' }).click();
+  await frame.locator('#done').click();
+  assert.equal(await frame.evaluate(() => window.__scamper.phase), 'over');
+  assert.match(await frame.locator('#description').textContent(), /Inky Blob/);
   // Leaving in the middle of a question leaves nothing of it behind in the next run.
   await frame.locator('#play').click();
   await running(frame);

@@ -7,16 +7,16 @@
   <meta name="theme-color" content="#7cc957">
   <title>Sprout Scamper · Little Sprouts</title>
   <link rel="stylesheet" href="/lib/game-touch.css?v=1">
-  <link rel="stylesheet" href="./scamper.css?v=1">
+  <link rel="stylesheet" href="./scamper.css?v=2">
   <script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js?v=r187"}}</script>
 </head>
 <body data-game-touch-canvas>
   <main aria-label="Sprout Scamper">
-    <canvas id="world" tabindex="0" aria-label="A garden path with three lanes. Your garden buddy runs ahead. Move left and right, hop over pots, and slide under vines."></canvas>
+    <canvas id="world" tabindex="0" aria-label="A garden path with three lanes. Your garden buddy runs ahead. Move left and right, hop over pots, slide under vines, and keep ahead of the boss."></canvas>
     <div id="signs" aria-hidden="true"></div>
     <header id="hud" hidden>
       <div class="pills">
-        <div class="pill" id="points-pill"><strong id="points">0</strong><span>pts</span></div>
+        <div class="pill" id="points-pill"><strong id="points">0</strong><span>pts</span><b id="speed" role="img" aria-label="Speed 1">⚡1</b></div>
         <div class="pill"><span aria-hidden="true">💧</span><strong id="drops">0</strong></div>
         <div class="pill" id="hearts" role="img" aria-label="3 hearts">♥♥♥</div>
         <div class="pill power" id="power" hidden></div>
@@ -43,11 +43,22 @@
         <p id="flowers" role="img" aria-label="No flowers grown yet"></p>
         <div class="actions">
           <button id="play" class="primary" type="button" disabled>Loading…</button>
+          <button id="build" type="button" hidden>🐛 Build your boss</button>
           <button id="practice" type="button" hidden>Run with questions</button>
           <button id="stars" type="button" hidden>⭐ See my stars</button>
           <button id="home" type="button" hidden>Start card</button>
         </div>
         <p id="how"></p>
+      </div>
+      <div class="builder" id="builder" role="group" aria-labelledby="builder-title" hidden>
+        <h2 id="builder-title">Build your boss</h2>
+        <p id="bossName" aria-live="polite"></p>
+        <div id="presets" role="group" aria-label="Ready-made bosses"></div>
+        <div id="picks"></div>
+        <div class="actions">
+          <button id="surprise" type="button">🎲 Surprise me</button>
+          <button id="done" class="primary" type="button">Done</button>
+        </div>
       </div>
     </section>
     <!-- After the card, so a controller starts on the card's first button. -->
@@ -58,6 +69,6 @@
     </nav>
     <div id="count" hidden><strong id="count-digit"></strong></div>
   </main>
-  <script type="module" src="./game.mjs?v=1"></script>
+  <script type="module" src="./game.mjs?v=2"></script>
 </body>
 </html>

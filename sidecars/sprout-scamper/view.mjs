@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { makeBuddy } from '../../lib/buddy3d.mjs?v=gear2';
 import { resolveAutoQuality, pixelRatioCap, rendererOptions } from '../../lib/device-tier.mjs?v=low-end1';
-import { CHUNK, EVERY_MODEL, GATE_COLORS, GIFTS, bee, cloud, dewdrop, flowerBed, flowerGate, gardenChunk, goose as gooseParts, modelOf, puffBall, setDetail } from './kit.mjs?v=1';
-import { FLY_H, LANE, SLIDE_TIME, VIEW, clamp, floorAt, placeAt, spotOf } from './logic.mjs?v=1';
+import { CHUNK, EVERY_MODEL, GATE_COLORS, GIFTS, bee, cloud, dewdrop, flowerBed, flowerGate, gardenChunk, modelOf, puffBall, setDetail } from './kit.mjs?v=2';
+import { makeChaser } from './chaser.mjs?v=1';
+import { FLY_H, LANE, SLIDE_TIME, VIEW, clamp, floorAt, placeAt, spotOf } from './logic.mjs?v=2';
 
 const BEND = 0.0034;     // the garden curves away, like the top of a little hill
 const BEND_FROM = 9;
@@ -17,7 +18,7 @@ const LOOKS = [
   { sky: '#1c2458', low: '#5a5fa8', grass: '#3d7a72', path: '#6c719c', sun: '#cdd6ff', bright: 1.5, fill: '#aab6ff', under: '#4a5a86' },
 ].map(look => ({ ...look, ...Object.fromEntries(['sky', 'low', 'grass', 'path', 'sun', 'fill', 'under'].map(k => [k, new THREE.Color(look[k])])) }));
 
-export function makeView(canvas, { embedded = false, reduced = false, renderer: given = null, tier: forced = '' } = {}) {
+export function makeView(canvas, { embedded = false, reduced = false, renderer: given = null, tier: forced = '', onMunch } = {}) {
   const tier = forced || resolveAutoQuality({ embedded });
   const rich = tier !== 'performance';
   setDetail(rich);
@@ -130,6 +131,7 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
   let buddy = null;
   function setBuddy(kind) {
     if (buddy?.kind === kind) return;
+    chaser.reset();
     if (buddy) { pose.remove(buddy.group); buddy.dispose(); }
     buddy = makeBuddy(THREE, kind, { shadow: false });
     pose.add(buddy.group);
@@ -144,15 +146,13 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
   const beeGeo = bee(1.3);
   const bees = [0, 1, 2].map(() => add(beeGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), place));
 
-  const birdGeo = gooseParts();
-  const bird = new THREE.Group();
-  const plain = new THREE.MeshLambertMaterial({ vertexColors: true });
-  add(birdGeo.body, plain, bird);
-  const wings = [-1, 1].map(side => { const w = add(birdGeo.wing, plain, bird); w.position.set(side * 0.31, 0.78, -0.02); return w; });
-  const feet = [-1, 1].map(side => { const f = add(birdGeo.foot, plain, bird); f.position.set(side * 0.13, 0.36, 0); return f; });
-  scene.add(bird);
+  const chaser = makeChaser(scene, { bent, reduced, onMunch: at => {
+    shake = reduced ? 0 : 0.35;
+    burst(at.x, at.y + 0.9, at.z - 0.3, '#fff1c9', 18, 4);
+    onMunch?.();
+  } });
 
-  let time = 0, turn = 0, tumble = 0, shake = 0, lean = 0, birdZ = 5.6, lift = 0, camX = 0, fresh = true, stretch = 0;
+  let time = 0, turn = 0, tumble = 0, shake = 0, lean = 0, pull = 0, lift = 0, camX = 0, fresh = true, stretch = 0;
   const colors = Object.fromEntries(Object.entries(LOOKS[0]).map(([k, v]) => [k, v?.isColor ? v.clone() : v]));
 
   function paintPlace(distance, dt) {
@@ -281,11 +281,14 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
     }
   }
 
-  function drawBuddy(run, dt, { menu = false } = {}) {
+  function drawBuddy(run, dt, { menu = false, build = false } = {}) {
     const b = run.body;
+    place.visible = !build;
+    if (build) { shade.visible = false; return; }
     const flying = run.puff > 0;
     const sitting = run.over;
-    place.position.set(b.x, b.y, 0);
+    const { held } = chaser;
+    place.position.set(b.x, chaser.height(run), 0);
     // Facing the player on the start card, then off up the path.
     const face = menu || sitting ? 0 : Math.PI;
     turn = fresh ? face : turn + (face - turn) * Math.min(1, dt * 9);
@@ -297,10 +300,11 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
     stretch += (0 - stretch) * Math.min(1, dt * 8);
     const tall = 1 + stretch * 0.16;
     pose.scale.set(1.12 / Math.sqrt(tall), 1.12 * tall, 1.12 / Math.sqrt(tall));
-    buddy.group.rotation.y = turn;
+    if (!held) buddy.group.rotation.y = turn;
     const air = b.y > floorAt(run.obs, clamp(Math.round(b.x / LANE), -1, 1), run.distance) + 0.1 && !flying;
     buddy.animate(dt, menu || sitting ? 0 : flying ? 0.25 : air || down ? 0.12 : clamp(run.v / 9, 0, 1), time);
-    if (sitting) { buddy.legs[0].rotation.x = buddy.legs[1].rotation.x = -1.35; }
+    if (held) { /* the boss has it */ }
+    else if (sitting) { buddy.legs[0].rotation.x = buddy.legs[1].rotation.x = -1.35; }
     else if (air) { buddy.legs[0].rotation.x = -0.9; buddy.legs[1].rotation.x = 0.7; buddy.arms[0].rotation.z = -2.2; buddy.arms[1].rotation.z = 2.2; }
     else if (flying) { buddy.arms[0].rotation.z = -2.7; buddy.arms[1].rotation.z = 2.7; }
     else if (menu) { buddy.arms[0].rotation.z = -0.35; buddy.arms[1].rotation.z = reduced ? 1.8 : 2.2 + Math.sin(time * 7) * 0.35; }
@@ -310,36 +314,21 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
 
     const floor = floorAt(run.obs, clamp(Math.round(b.x / LANE), -1, 1), run.distance);
     shade.position.set(b.x, floor + 0.05, 0);
+    shade.visible = !held;
     shade.material.opacity = 0.32 / (1 + (b.y - floor) * 0.9);
     bubble.visible = run.bubble;
     bubble.scale.setScalar(reduced ? 1 : 1 + Math.sin(time * 5) * 0.03);
-    halo.visible = run.sun > 0 && (run.sun > 2 || Math.sin(time * 14) > 0);
+    halo.visible = !run.over && run.sun > 0 && (run.sun > 2 || Math.sin(time * 14) > 0);
     halo.position.y = 1.72 + (reduced ? 0 : Math.sin(time * 4) * 0.05);
     halo.rotation.x = Math.PI / 2.3;
     puff.visible = flying;
     puff.rotation.z = Math.sin(time * 2) * 0.1;
     bees.forEach((one, i) => {
-      one.visible = run.bees > 0 && (run.bees > 2 || Math.sin(time * 14) > 0);
+      one.visible = !run.over && run.bees > 0 && (run.bees > 2 || Math.sin(time * 14) > 0);
       const a = time * (reduced ? 1 : 3.2) + i * 2.09;
       one.position.set(Math.cos(a) * 0.95, 1.15 + Math.sin(a * 1.7) * 0.2, Math.sin(a) * 0.7);
       one.rotation.y = -a;
     });
-  }
-
-  // The goose trots along behind for a while after a bump, and says hello when the run is over.
-  function drawGoose(run, dt) {
-    const near = run.over ? 0.35 : run.goose > 0 ? 2.7 - Math.min(1, run.goose) * 1.05 : 8;
-    birdZ = fresh ? 8 : birdZ + (near - birdZ) * Math.min(1, dt * 2.4);
-    bird.visible = birdZ < 6.5;
-    const side = run.body.x > 0.5 ? -1 : 1;
-    const wantX = run.body.x + side * (run.over ? 1.02 : 1.15);
-    bird.position.x += (wantX - bird.position.x) * Math.min(1, dt * 6);
-    bird.position.set(bird.position.x, run.over ? run.body.y : 0, birdZ);
-    const still = run.over && birdZ < 0.8;
-    bird.rotation.y = still ? 0 - side * 0.5 : Math.PI;
-    bird.rotation.z = still || reduced ? 0 : Math.sin(time * 13) * 0.12;
-    feet.forEach((f, i) => { f.rotation.x = still ? 0 : Math.sin(time * 13 + i * Math.PI) * 0.7; });
-    wings.forEach((w, i) => { w.rotation.z = (i ? 1 : -1) * (still ? 0.15 : 0.5 + Math.sin(time * 16) * 0.35); });
   }
 
   function drawBits(dt) {
@@ -368,28 +357,38 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
 
   const eye = new THREE.Vector3(), look = new THREE.Vector3();
   let width = 1, height = 1, inset = { x: 0, y: 0 };
-  function drawCamera(run, dt, { menu = false } = {}) {
+  function drawCamera(run, dt, { menu = false, build = false } = {}) {
     const b = run.body;
     const tall = camera.aspect < 0.85;
     lift += (b.y - lift) * Math.min(1, dt * (run.puff > 0 ? 4 : 7));
     camX += (b.x * (tall ? 0.86 : 0.7) - camX) * Math.min(1, dt * 9);
     if (fresh) { lift = b.y; camX = b.x; }
-    if (menu || run.over) {
+    const still = menu || build || run.over;
+    // When the boss is close the camera steps back, so both of them are in the picture.
+    pull += ((still ? 0 : clamp((6.4 - chaser.near) / 3, 0, 1)) - pull) * (fresh ? 1 : Math.min(1, dt * 3));
+    if (build) {
+      eye.set(0, 2, tall ? 7.4 : 6.2);
+      look.set(0, 0.85, 0);
+    } else if (menu) {
       eye.set(b.x * 0.9, 1.7 + b.y, tall ? 6.4 : 5.2);
-      look.set(b.x * 0.9, (run.over ? 0.9 : 0.95) + b.y, 0);
+      look.set(b.x * 0.9, 0.95 + b.y, 0);
+    } else if (run.over) {
+      const y = chaser.height(run);
+      eye.set(b.x * 0.9, 1.9 + y, tall ? 5.7 : 5);
+      look.set(b.x * 0.9, 1.1 + y, 0);
     } else {
-      eye.set(camX, (tall ? 4.5 : 3.65) + lift * 0.86, tall ? 7 : 6);
-      look.set(camX * 0.86, 1.05 + lift * 0.62, -6.5);
+      eye.set(camX, (tall ? 4.5 : 3.65) + pull * 1.05 + lift * 0.86, (tall ? 7 : 6) + pull * (tall ? 1.8 : 2.5));
+      look.set(camX * 0.86, 1.05 - (tall ? 0 : pull * 0.75) + lift * 0.62, -6.5);
     }
-    const ease = fresh ? 1 : menu || run.over ? Math.min(1, dt * 4) : Math.min(1, dt * 7 + 0.0);
-    camera.position.lerp(eye, menu || run.over || moving < 1 ? ease : 1);
-    aim.lerp(look, menu || run.over || moving < 1 ? ease : 1);
-    moving = menu || run.over ? 0 : Math.min(1, moving + dt * 0.9);
+    const ease = fresh ? 1 : still ? Math.min(1, dt * 4) : Math.min(1, dt * 7 + 0.0);
+    camera.position.lerp(eye, still || moving < 1 ? ease : 1);
+    aim.lerp(look, still || moving < 1 ? ease : 1);
+    moving = still ? 0 : Math.min(1, moving + dt * 0.9);
     shake = Math.max(0, shake - dt);
     if (shake > 0) camera.position.x += Math.sin(time * 55) * shake * 0.16;
     camera.lookAt(aim);
     // The card covers part of the screen: keep the buddy in the part it leaves free.
-    const shift = menu || run.over ? inset : { x: 0, y: 0 };
+    const shift = still ? inset : { x: 0, y: 0 };
     camera.setViewOffset(width, height, shift.x, shift.y, width, height);
   }
   const aim = new THREE.Vector3(0, 1, 0);
@@ -409,6 +408,8 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
 
   return {
     camera, renderer, scene, setBuddy, effect, screenAt,
+    /** The boss the child built. */
+    setBoss(design) { chaser.set(design); },
     /** Shift the start and end pictures so the buddy is clear of the card (CSS pixels). */
     setInset(x, y) { inset = { x, y }; },
     /** Make the next model that is not made yet. */
@@ -422,6 +423,7 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
       for (const mesh of old) { mesh.visible = false; spare.push(mesh); }
       things.clear();
       gateRows.length = 0;
+      chaser.reset();
     },
     resize(w, h) {
       width = Math.max(1, w); height = Math.max(1, h);
@@ -446,7 +448,7 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
       drawThings(run, dt);
       drawGates(run);
       drawBuddy(run, dt, options);
-      drawGoose(run, dt);
+      chaser.draw(run, dt, time, buddy, { ...options, wide: camera.aspect >= 0.85 });
       drawBits(dt);
       drawCamera(run, dt, options);
       fresh = false;

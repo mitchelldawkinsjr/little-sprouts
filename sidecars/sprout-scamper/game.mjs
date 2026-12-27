@@ -1,7 +1,8 @@
 /**
  * Sprout Scamper: an endless run up a garden path with three lanes. The learner's garden buddy hops
  * pots, slides under vine arches, runs along planter boxes and catches dewdrops. After three bumps
- * a friendly goose catches up and the run is over.
+ * the boss the child built catches up, munches the buddy, and the run is over. The higher the score,
+ * the faster the run.
  *
  * Questions (Learning play): every so often the path clears and three flower gates come up, one
  * answer to a lane. The run slows down and waits until the learner picks a lane. The right gate gives
@@ -13,12 +14,15 @@
 import { gameSound, sfx } from '../../lib/game-sound.mjs?v=audio2';
 import { buddyKind } from '../../lib/buddy3d.mjs?v=gear2';
 import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
+import { makeBossBuilder } from '../../lib/boss-builder.mjs';
+import { BOSS_EMOJI, DEFAULT_BOSS, bossName, readBoss } from '../../lib/boss-design.mjs';
 import { localQuestion, normalizeQuestion } from '../roll/quiz.mjs?v=roll1';
 import {
   FLOWERS, GOALS, LANES, MAX_HEARTS, PACES, PLACES, POWERS, POWER_IDS, givePower, jump, makeRun, markGate, openGates, pace, placeAt, readSave,
-  recordRun, skipGates, slide, spotOf, statOf, steer, stepRun,
-} from './logic.mjs?v=1';
-import { GATE_COLORS, makeView } from './view.mjs?v=1';
+  recordRun, skipGates, slide, speedLevel, spotOf, statOf, steer, stepRun,
+} from './logic.mjs?v=2';
+import { CATCH_SECONDS } from './chaser.mjs?v=1';
+import { GATE_COLORS, makeView } from './view.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 const canvas = $('world');
@@ -32,7 +36,7 @@ let save;
 try { save = readSave(localStorage.getItem(SAVE_KEY)); } catch { save = readSave(null); }
 function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode: kept for this visit */ } }
 
-// phase: loading, menu, count, run, pause, over.
+// phase: loading, menu, build, count, run, pause, over.
 let phase = 'loading';
 // context: null until the host says, then learning or arcade.
 let context = embedded ? null : 'arcade';
@@ -143,10 +147,18 @@ function notice(line, seconds = 1.5, big = false) {
   $('notice').classList.toggle('big', big);
   noticeFor = seconds;
 }
-let heartsShown = -1;
+let heartsShown = -1, speedShown = 0;
 function paintHud() {
   write('points', Math.floor(run.points).toLocaleString('en-US'));
   write('drops', String(run.stats.drops));
+  const level = speedLevel(run.points, run.mode);
+  if (speedShown !== level) {
+    speedShown = level;
+    write('speed', '⚡' + level);
+    $('speed').setAttribute('aria-label', 'Speed ' + level);
+    $('speed').classList.remove('up');
+    if (level > 1) { void $('speed').offsetWidth; $('speed').classList.add('up'); }
+  }
   if (heartsShown !== run.hearts) {
     heartsShown = run.hearts;
     $('hearts').innerHTML = '♥'.repeat(run.hearts) + `<i>${'♥'.repeat(MAX_HEARTS - run.hearts)}</i>`;
@@ -193,7 +205,11 @@ function setPhase(next) {
   phase = next;
   letGo();
   const playing = phase === 'run' || phase === 'count';
-  $('menu').hidden = !['menu', 'pause', 'over', 'loading'].includes(phase);
+  $('menu').hidden = !['menu', 'build', 'pause', 'over', 'loading'].includes(phase);
+  $('menu').querySelector('.card').hidden = phase === 'build';
+  $('builder').hidden = phase !== 'build';
+  // Controller B closes the builder, the same as Done.
+  $('done').toggleAttribute('data-pad-back', phase === 'build');
   $('paces').hidden = !['menu', 'over'].includes(phase);
   $('hud').hidden = !playing;
   $('count').hidden = phase !== 'count';
@@ -208,15 +224,16 @@ function setPhase(next) {
 /** Tell the view which part of the screen the card leaves free. */
 function placeBuddy() {
   if (!view) return;
-  const box = $('menu').hidden ? null : $('menu').querySelector('.card').getBoundingClientRect();
+  const box = $('menu').hidden ? null : (phase === 'build' ? $('builder') : $('menu').querySelector('.card')).getBoundingClientRect();
   if (!box) { view.setInset(0, 0); return; }
   const beside = innerWidth - box.right > box.top;
   view.setInset(beside ? -box.right / 2 : 0, beside ? 0 : Math.round((innerHeight - box.top) / 2 - 24));
 }
-function buttons({ play, practice = false, stars = false, home = false }) {
+function buttons({ play, practice = false, stars = false, home = false, build = false }) {
   $('play').textContent = play;
   $('play').disabled = false;
   $('practice').hidden = !practice;
+  $('build').hidden = !build;
   $('stars').hidden = !stars;
   $('stars').disabled = false;
   $('home').hidden = !home;
@@ -228,6 +245,7 @@ function describe() {
   $('description').textContent = (context === 'learning'
     ? 'Run up the garden path, then dash through the flower gate with the right answer.'
     : 'Hop the pots, slide under the vines, and catch the dewdrops.')
+    + ` Don’t let ${bossName(boss)} munch you!`
     + (best ? ` Best at ${PACES[mode - 1].name}: ${best.toLocaleString('en-US')} points.` : '');
 }
 function menu() {
@@ -242,18 +260,46 @@ function menu() {
   paintGoal();
   paintPaces();
   paintHow();
-  buttons({ play: 'Start running', practice: !embedded });
+  buttons({ play: 'Start running', practice: !embedded, build: true });
   $('play').onclick = () => start(context === 'learning');
   $('practice').onclick = () => start(true);
   setPhase('menu');
   $('play').focus({ preventScroll: true });
 }
+
+/* ---------- build your boss: the builder every boss game shares, with the boss on the path behind it ---------- */
+let boss = readBoss() ?? DEFAULT_BOSS, cameFrom = 'menu';
+function setBoss(design) {
+  boss = design;
+  view.setBoss(boss);
+  write('build', `${BOSS_EMOJI[boss.head]} Build your boss`);
+}
+const builder = makeBossBuilder({
+  presets: $('presets'), picks: $('picks'), name: $('bossName'), surprise: $('surprise'), done: $('done'),
+  onChange(design) { setBoss(design); sfx('pop'); },
+  onSave(design) {
+    setBoss(design);
+    describe();
+    if (cameFrom === 'over') caughtLine();
+    setPhase(cameFrom);
+    $('play').focus({ preventScroll: true });
+  },
+});
+$('build').onclick = () => {
+  cameFrom = phase;
+  builder.set(boss);
+  setPhase('build');
+  $('done').focus({ preventScroll: true });
+};
+const caughtLine = () => write('description', `Munch! ${bossName(boss)} caught you. Ready to run again?`);
+
 let learning = false;
 function start(withQuestions) {
   learning = withQuestions;
   run = makeRun({ mode, learning });
   hideQuestion();
   heartsShown = -1;
+  speedShown = 0;
   hints = newcomer ? { low: false, high: false, tall: false } : null;
   view.reset();
   paintHud();
@@ -297,7 +343,7 @@ function over() {
   const grew = result.grew[0];
   $('eyebrow').textContent = `${PLACES[placeAt(run.distance)].toUpperCase()} · ${PACES[mode - 1].name.toUpperCase()}`;
   $('headline').textContent = result.best ? 'A new best!' : 'What a run!';
-  $('description').textContent = 'The goose caught up. It only wanted a cuddle.';
+  caughtLine();
   $('score').innerHTML = [[result.points, 'points'], [Math.floor(run.distance), 'meters'], [run.stats.drops, 'dewdrops']]
     .map(([n, name]) => `<div><strong>${n.toLocaleString('en-US')}</strong>${name}</div>`).join('');
   $('score').hidden = false;
@@ -312,7 +358,7 @@ function over() {
   }
   $('goal').hidden = $('flowers').hidden = false;
   $('how').hidden = true;
-  buttons({ play: 'Run again', stars: embedded && learning && answered > 0, practice: false });
+  buttons({ play: 'Run again', stars: embedded && learning && answered > 0, build: true });
   $('play').onclick = () => start(learning);
   paintPaces();
   setPhase('over');
@@ -449,15 +495,24 @@ function coach() {
 }
 
 /* ---------- the loop ---------- */
-const SOUNDS = { land: 'land', popped: 'pop', bump: 'bump', power: 'powerup', place: 'sparkle', over: 'fall', jump: 'jump' };
+const SOUNDS = { land: 'land', popped: 'pop', bump: 'bump', power: 'powerup', place: 'sparkle', jump: 'jump' };
 let dropSound = 0;
+/** The boss has the buddy: a few good chomps. */
+function munch() {
+  if (phase !== 'run') return;
+  notice('MUNCH!', 1.6, true);
+  sfx('chomp');
+  for (const ms of [420, 840, 1260]) setTimeout(() => { if (run.over) sfx('chomp'); }, ms);
+}
 function happened(e, now) {
   if (SOUNDS[e.type]) sfx(SOUNDS[e.type]);
   view.effect(e, run);
   if (e.type === 'drop' && now - dropSound > 75) { dropSound = now; sfx('tap'); }
   else if (e.type === 'power') notice(`${POWERS[e.kind].icon} ${POWERS[e.kind].name}! ${POWERS[e.kind].note}`, 2, true);
   else if (e.type === 'popped') notice('Pop! The bubble took that one.');
-  else if (e.type === 'bump' && run.hearts > 0) notice(run.hearts === 1 ? 'Oops! One heart left.' : 'Oops! Up you get.');
+  else if (e.type === 'bump' && run.hearts > 0) notice(run.hearts === 1 ? `One heart left! ${bossName(boss)} is right behind you!` : `Oops! Here comes ${bossName(boss)}!`);
+  // Never over a hint or a warning: the number by the score shows it too.
+  else if (e.type === 'faster' && !run.quiz && noticeFor <= 0) { sfx('whoosh'); notice(`⚡ Speed ${e.level}!`, 1.2, true); }
   else if (e.type === 'place') notice(`Welcome to the ${PLACES[e.place]}!`, 2.2, true);
   else if (e.type === 'gate') { gateSince = now; neededAt = 0; }
   else if (e.type === 'pick') {
@@ -486,11 +541,11 @@ function frame(now) {
       else if (run.quiz?.stage === 'wait' && now - pickedAt > 4000) { skipGates(run); hideQuestion(); }
       coach();
       paintHud();
-    } else if (now - overAt > 1500) over();
+    } else if (now - overAt > CATCH_SECONDS * 1000) over();
   }
   if (noticeFor > 0 && (noticeFor -= dt) <= 0) notice('', 0);
   if (phase !== 'run') view.warm();
-  if (phase !== 'pause') view.draw(run, dt, { menu: phase === 'menu' || phase === 'loading' });
+  if (phase !== 'pause') view.draw(run, dt, { menu: phase === 'menu' || phase === 'loading', build: phase === 'build' });
   drawSigns();
 }
 
@@ -503,8 +558,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 addEventListener('blur', letGo);
 
 try {
-  view = makeView(canvas, { embedded, reduced });
+  view = makeView(canvas, { embedded, reduced, onMunch: munch });
   view.setBuddy(buddyKind());
+  setBoss(boss);
   resize();
   addEventListener('resize', resize);
   paintHow();
@@ -528,5 +584,5 @@ if (embedded) {
   void import('../../lib/pad.js?v=offline5');
 }
 if (new URLSearchParams(location.search).has('debug')) {
-  globalThis.__scamper = { get run() { return run; }, get phase() { return phase; }, get context() { return context; }, start, goLane };
+  globalThis.__scamper = { get run() { return run; }, get boss() { return boss; }, get phase() { return phase; }, get context() { return context; }, start, goLane };
 }
