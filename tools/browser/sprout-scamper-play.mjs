@@ -79,6 +79,12 @@ async function ownPage(size) {
     inside(box, size, 'a builder button');
     assert.ok(box.width >= 36 && box.height >= 40, `${engine} ${size.name}: builder buttons are big enough to tap: ${JSON.stringify(box)}`);
   }
+  // Whole words, for early readers: no part name runs past its box.
+  for (const what of await page.evaluate(() => [...document.querySelectorAll('.pick')].flatMap(row => Array.from({ length: 8 }, () => {
+    row.lastElementChild.click();
+    const el = row.querySelector('.what');
+    return { text: el.textContent, wide: el.scrollWidth, box: el.clientWidth };
+  })))) assert.ok(what.wide <= what.box, `${engine} ${size.name}: ${JSON.stringify(what)}`);
   await page.getByRole('button', { name: 'Shark' }).click();
   await page.getByRole('button', { name: 'Next Color' }).click();
   await page.waitForTimeout(700);

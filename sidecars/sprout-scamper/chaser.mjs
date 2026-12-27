@@ -18,8 +18,50 @@ const HIDE = 7.6;                 // this far behind, it is under the camera
 
 const soft = k => k * k * (3 - 2 * k);
 
+/**
+ * The boss is made of many little blocks. Join the ones that move together into one mesh with its colors
+ * baked in, so a slow tablet has far less to draw. Returns the new geometries, to throw away later.
+ */
+function joinBlocks(boss, solid, bright) {
+  const made = [];
+  const baked = (mesh, matrix) => {
+    const geo = mesh.geometry.toNonIndexed();
+    geo.deleteAttribute('uv');
+    if (matrix) geo.applyMatrix4(matrix);
+    const { r, g, b } = mesh.material.color;
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3).map((_, i) => [r, g, b][i % 3]), 3));
+    return geo;
+  };
+  const show = (mesh, geo, mat) => { made.push(geo); mesh.geometry = geo; mesh.material = mat; mesh.frustumCulled = false; };
+  const groups = [];
+  boss.group.traverse(o => { if (o.isGroup) groups.push(o); });
+  // The eyes blink, so each stays a piece of its own, with its pupil.
+  for (const eye of boss.eyes) eye.traverse(o => { if (o.isMesh) show(o, baked(o), bright); });
+  for (const group of groups) {
+    for (const [mat, glows] of [[solid, false], [bright, true]]) {
+      const list = group.children.filter(o => o.isMesh && !boss.eyes.includes(o) && !!o.material.isMeshBasicMaterial === glows);
+      if (!list.length) continue;
+      const pieces = list.map(o => { o.updateMatrix(); group.remove(o); return baked(o, o.matrix); });
+      const geo = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'color']) {
+        const all = new Float32Array(pieces.reduce((n, p) => n + p.attributes[name].array.length, 0));
+        let at = 0;
+        for (const p of pieces) { all.set(p.attributes[name].array, at); at += p.attributes[name].array.length; }
+        geo.setAttribute(name, new THREE.BufferAttribute(all, 3));
+      }
+      const mesh = new THREE.Mesh(geo, mat);
+      show(mesh, geo, mat);
+      group.add(mesh);
+    }
+  }
+  return made;
+}
+
 export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = {}) {
-  let boss = null, parts = [], grip = null, held = false, caughtBuddy = null;
+  // Kept from boss to boss, so trying parts in the builder has nothing to set up again.
+  const solid = bent(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  const bright = bent(new THREE.MeshBasicMaterial({ vertexColors: true }));
+  let boss = null, parts = [], blocks = [], grip = null, held = false, caughtBuddy = null;
   let z = BOSS_FAR, age = -1, from = null, fresh = true, reach = 0, aside = 0;
   const shade = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: '#3a2a1a', transparent: true, opacity: 0.26, depthWrite: false }));
   shade.rotation.x = -Math.PI / 2;
@@ -40,7 +82,9 @@ export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = 
     letGo();
     for (const p of parts) all.remove(p.node);
     boss?.dispose();
+    for (const geo of blocks) geo.dispose();
     boss = makeBoss(design);
+    blocks = joinBlocks(boss, solid, bright);
     boss.group.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(boss.group);
     const nose = new THREE.Box3().setFromObject(boss.lead).max.x;
@@ -53,7 +97,6 @@ export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = 
       all.add(node);
       return { node, piece, gap: i ? boss.spacing[i - 1] * size : 0 };
     });
-    all.traverse(o => { if (o.isMesh && o !== shade) { o.frustumCulled = false; bent(o.material); } });
     // How much further than a caterpillar its nose sticks out: a long snout keeps that much further back.
     reach = Math.max(0, nose * size - 1);
     // A tall one with no body, like the octopus, keeps to the side, so the buddy stays in the picture.
@@ -107,14 +150,23 @@ export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = 
     boss.animate(time, reduced ? 0.4 : 1.3, 0.7, Math.sin(time * 2.3) > 0.97 ? 0.1 : 1);
   }
 
+  /** How high the buddy is. Caught in the air, it comes down to the path while the boss leaps. */
+  function height(run) {
+    if (!run.over) return run.body.y;
+    const lane = clamp(Math.round(run.body.x / LANE), -1, 1);
+    // On top of a planter box, or right up against one, the top is the floor.
+    const floor = Math.max(floorAt(run.obs, lane, run.distance), floorAt(run.obs, lane, run.distance + 1.2));
+    return floor + (run.body.y - floor) * (1 - soft(clamp(age / LEAP, 0, 1)));
+  }
+
   function caught(run, dt, time, buddy) {
-    if (age < 0) {
-      age = 0;
+    if (age < 0) age = 0;
+    if (!from) {
       from = all.visible && !fresh ? { x: parts[0].node.position.x, z } : { x: run.body.x, z: 5 };
     }
     age += dt;
     all.visible = true;
-    const x = run.body.x, y = run.body.y;
+    const x = run.body.x, y = height(run);
     const leap = clamp(age / LEAP, 0, 1), spin = i => soft(clamp((age - LEAP - i * 0.045) / TURN, 0, 1));
     const headZ = leap < 1 ? from.z + (0.7 - from.z) * soft(leap) : 0.7 - spin(0) * 0.9;
     const up = reduced ? 0 : Math.sin(leap * Math.PI) * 0.45 + Math.sin(spin(0) * Math.PI) * 0.3;
@@ -137,7 +189,7 @@ export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = 
       buddy.group.rotateX(0.3);
       // A beak or fangs open under the face, so there it sits lower than in a big jaw.
       buddy.group.position.set(-0.25, ['squid', 'octopus', 'spider'].includes(boss.design.head) ? -0.6 : 0, 0);
-      onMunch?.(parts[0].node.position);
+      if (age < LEAP + 0.5) onMunch?.(parts[0].node.position);
     }
     const chewing = age < LEAP + BOSS_CHOMP_SECONDS + 0.3;
     boss.animate(time, 0.25, chewing ? 1 : 0.35, Math.sin(time * 2.3) > 0.94 ? 0.1 : 1);
@@ -145,16 +197,18 @@ export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = 
   }
 
   return {
-    set,
+    set, height,
     get held() { return held; },
     get near() { return z; },
     /** Forget the last run. */
-    reset() { letGo(); age = -1; z = BOSS_FAR; fresh = true; },
+    reset() { letGo(); age = -1; from = null; z = BOSS_FAR; fresh = true; },
     draw(run, dt, time, buddy, { menu = false, build = false, wide = false } = {}) {
       if (!boss) return;
       if (menu || build) {
         letGo();
-        age = -1;
+        // Back from the builder to the end card: the new boss already has the buddy.
+        age = run.over ? 60 : -1;
+        from = null;
         fresh = true;
         all.visible = true;
         const turn = build ? 0.7 + (reduced ? 0 : Math.sin(time * 0.7) * 0.55) : -0.35;
@@ -166,7 +220,7 @@ export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = 
         return;
       }
       if (run.over) caught(run, dt, time, buddy);
-      else { letGo(); age = -1; chase(run, dt, time, wide); }
+      else { letGo(); age = -1; from = null; chase(run, dt, time, wide); }
     },
   };
 }

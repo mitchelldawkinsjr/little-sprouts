@@ -87,7 +87,7 @@ h1{margin:2px 0 0;white-space:nowrap;font-size:clamp(1.7rem,8vmin,2.5rem);font-w
 .pick{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:2px}
 .pick:last-child{grid-column:1/-1;justify-self:center;width:calc(50% - 6px)}
 .pick button{height:44px;padding:0 0 4px;border-radius:14px;background:#2f7a3f;color:#fffdf4;font-size:1.6rem;line-height:1}
-.pick .what{min-width:0;font-weight:800;font-size:.86rem;line-height:1.1;overflow-wrap:anywhere}
+.pick .what{min-width:0;font-weight:800;font-size:.86rem;line-height:1.1}
 .pick small{display:block;font-size:.68rem;font-weight:750;color:#52705a}
 #how{margin:10px 0 0;font-size:.84rem;font-weight:650;color:#52705a}
 @media(min-width:740px) and (min-height:600px){:root{font-size:18.5px}}
@@ -96,7 +96,7 @@ h1{margin:2px 0 0;white-space:nowrap;font-size:clamp(1.7rem,8vmin,2.5rem);font-w
   .card,.builder{width:min(440px,50vw)}
   #paces{left:auto;right:max(3vw,env(safe-area-inset-right),12px);transform:none}
 }
-@media(max-width:400px){.pill{padding:6px 10px}#paces button{padding:4px 10px}}
+@media(max-width:400px){.builder{padding:12px 12px 14px}#picks{gap:6px 8px}.pick{grid-template-columns:36px 1fr 36px;gap:0}.pick .what{font-size:.8rem}.pill{padding:6px 10px}#paces button{padding:4px 10px}}
 @media(max-height:430px){
   /* A short screen: the numbers go down the side, clear of the question. */
   .pills{flex-direction:column;align-items:flex-start;gap:4px}.pill{min-height:36px;padding:4px 11px}

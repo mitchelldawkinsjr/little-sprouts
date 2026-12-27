@@ -288,7 +288,7 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
     const flying = run.puff > 0;
     const sitting = run.over;
     const { held } = chaser;
-    place.position.set(b.x, b.y, 0);
+    place.position.set(b.x, chaser.height(run), 0);
     // Facing the player on the start card, then off up the path.
     const face = menu || sitting ? 0 : Math.PI;
     turn = fresh ? face : turn + (face - turn) * Math.min(1, dt * 9);
@@ -373,8 +373,9 @@ export function makeView(canvas, { embedded = false, reduced = false, renderer: 
       eye.set(b.x * 0.9, 1.7 + b.y, tall ? 6.4 : 5.2);
       look.set(b.x * 0.9, 0.95 + b.y, 0);
     } else if (run.over) {
-      eye.set(b.x * 0.9, 1.9 + b.y, tall ? 5.7 : 5);
-      look.set(b.x * 0.9, 1.1 + b.y, 0);
+      const y = chaser.height(run);
+      eye.set(b.x * 0.9, 1.9 + y, tall ? 5.7 : 5);
+      look.set(b.x * 0.9, 1.1 + y, 0);
     } else {
       eye.set(camX, (tall ? 4.5 : 3.65) + pull * 1.05 + lift * 0.86, (tall ? 7 : 6) + pull * (tall ? 1.8 : 2.5));
       look.set(camX * 0.86, 1.05 - (tall ? 0 : pull * 0.75) + lift * 0.62, -6.5);
