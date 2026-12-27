@@ -25,7 +25,7 @@ const soft = k => k * k * (3 - 2 * k);
 function joinBlocks(boss, solid, bright) {
   const made = [];
   const baked = (mesh, matrix) => {
-    const geo = mesh.geometry.toNonIndexed();
+    const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
     geo.deleteAttribute('uv');
     if (matrix) geo.applyMatrix4(matrix);
     const { r, g, b } = mesh.material.color;
@@ -145,7 +145,7 @@ export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = 
       p.y = settle || p.y === undefined ? ground : p.y + (ground - p.y) * Math.min(1, dt * 14);
       at.y = p.y + hop(i, time, 0.14);
     });
-    shade.position.set(head.x, parts[0].y + 0.04, head.z);
+    shade.position.set(head.x, parts[0].y + 0.06, head.z);
     fresh = false;
     boss.animate(time, reduced ? 0.4 : 1.3, 0.7, Math.sin(time * 2.3) > 0.97 ? 0.1 : 1);
   }
@@ -178,7 +178,7 @@ export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = 
       p.node.position.y += spin(0) * [0.62, 0.34, 0.12][i] * tall;
       p.node.rotateZ(spin(0) * [0.3, 0.42, 0.28][i] * tall);
     });
-    shade.position.set(parts[0].node.position.x, y + 0.04, headZ);
+    shade.position.set(parts[0].node.position.x, y + 0.06, headZ);
     if (!held && leap === 1) {
       held = true;
       caughtBuddy = buddy;
@@ -215,7 +215,7 @@ export function makeChaser(scene, { bent = m => m, reduced = false, onMunch } = 
         const at = build ? { x: 0.2 - reach * 0.7, z: -reach * 0.4 } : { x: 1.25, z: -2.1 };
         lay(at.x, 0, at.z, i => turn + i * (build ? 0.05 : -0.1));
         parts.forEach((p, i) => { p.node.position.y = hop(i, time * 0.35, 0.08); });
-        shade.position.set(at.x, 0.04, at.z);
+        shade.position.set(at.x, 0.06, at.z);
         boss.animate(time, 0.5, 0, Math.sin(time * 2.3) > 0.97 ? 0.1 : 1);
         return;
       }
