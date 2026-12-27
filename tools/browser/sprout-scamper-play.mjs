@@ -47,7 +47,7 @@ async function open(size, touch = true) {
   const page = await context.newPage();
   page.setDefaultTimeout(90_000);
   page.on('pageerror', error => errors.push(`${size.name}: ${error}`));
-  await page.route('**/__host.html', route => route.fulfill({ contentType: 'text/html', body: HOST }));
+  await page.route('**/__host.html', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: HOST }));
   return { context, page };
 }
 const inside = (r, size, what) => assert.ok(r && r.x >= -1 && r.y >= -1 && r.x + r.width <= size.width + 1 && r.y + r.height <= size.height + 1, `${engine} ${size.name}: ${what} is off the screen: ${JSON.stringify(r)}`);

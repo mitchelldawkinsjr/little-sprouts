@@ -447,7 +447,8 @@ function targetSpeed(run) {
     const lane = laneOf(run.body.x);
     // Nobody has picked yet, or this lane has no gate: slow to a stop just in front and wait.
     if (q.stage === 'open' && (!q.touched || !q.gates.some(g => g.lane === lane && run.body.lane === lane))) {
-      return clamp((q.at - GATE_WAIT - run.distance) * 1.7, 0, GATE_SPEED);
+      const ease = clamp((q.at - GATE_WAIT - run.distance) * 1.7, 0, GATE_SPEED);
+      return ease < 0.1 ? 0 : ease;
     }
     return GATE_SPEED;
   }

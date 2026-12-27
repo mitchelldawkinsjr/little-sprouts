@@ -44,7 +44,7 @@ let view = null;
 let newcomer = save.best.every(b => !b);
 
 /* ---------- touch buttons ---------- */
-const R = Math.round(Math.max(33, Math.min(46, innerWidth * 0.094, innerHeight * 0.13)));
+const R = Math.round(Math.max(33, Math.min(56, innerWidth * 0.094, innerHeight * 0.13)));
 const spotFor = (side, i) => v => ({
   x: side < 0 ? 14 + v.inset.left + R + i * (R * 2 + 10) : v.width - 14 - v.inset.right - R - i * (R * 2 + 10),
   y: v.height - 16 - v.inset.bottom - R,
@@ -54,10 +54,10 @@ const touch = attachTouchControls({
   move: false,
   tint: '#ffd84d',
   buttons: [
-    { id: 'left', label: '⬅️', radius: R, position: spotFor(-1, 0) },
-    { id: 'right', label: '➡️', radius: R, position: spotFor(-1, 1) },
-    { id: 'slide', label: '⬇️', radius: R, position: spotFor(1, 1) },
-    { id: 'jump', label: '⬆️', radius: R, position: spotFor(1, 0) },
+    { id: 'left', label: '◀\uFE0E', radius: R, position: spotFor(-1, 0) },
+    { id: 'right', label: '▶\uFE0E', radius: R, position: spotFor(-1, 1) },
+    { id: 'slide', label: '▼', radius: R, position: spotFor(1, 1) },
+    { id: 'jump', label: '▲', radius: R, position: spotFor(1, 0) },
   ],
   ignore: '#menu, #paces, #hud, #question',
   onFirstTouch() { touchDevice = true; paintHow(); },
