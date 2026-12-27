@@ -7,9 +7,9 @@ import { GAME_ADDED, NEW_GAMES } from '../lib/game-discovery.mjs';
 import { contextFor } from '../lib/speech-core.mjs';
 import { inventory } from '../tools/static-files.mjs';
 import {
-  BED_H, FIRST_GATE, FLOWERS, FLY_H, GATE_GAP, GATE_LEAD, GATE_WAIT, GOALS, LANE, MAX_HEARTS, PACES, PIECE_NAMES, PLACES, POWERS, POWER_IDS, RAMP,
-  addPiece, floorAt, givePower, jump, makeRng, makeRun, markGate, moveBody, openGates, pace, placeAt, readSave, recordRun, skipGates, slide,
-  speedAt, spotOf, statOf, steer, stepRun, touching,
+  BED_H, BOSS_FAR, CHASE_START, FIRST_GATE, FLOWERS, FLY_H, GATE_GAP, GATE_LEAD, GATE_WAIT, GOALS, LANE, LEVEL_POINTS, MAX_HEARTS, PACES, PIECE_NAMES, PLACES, POWERS, POWER_IDS, RAMP,
+  addPiece, bossGap, floorAt, givePower, jump, makeRng, makeRun, markGate, moveBody, openGates, pace, placeAt, readSave, recordRun, skipGates, slide,
+  speedAt, speedLevel, spotOf, statOf, steer, stepRun, touching,
 } from '../sidecars/sprout-scamper/logic.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -29,9 +29,10 @@ const types = events => events.map(e => e.type);
 
 /**
  * Look for a way through a stretch of path with no bump at all, by a player who presses at most one
- * thing every quarter of a second. Uses the game's own steps and hit test.
+ * thing every quarter of a second. Uses the game's own steps and hit test. `points` says what the score
+ * is at each distance, since the score sets the speed.
  */
-function wayThrough(obs, from, to, mode, press = 0.25) {
+function wayThrough(obs, from, to, mode, points, press = 0.25) {
   const start = { distance: from, b: { lane: 0, x: 0, y: 0, vy: 0, slide: 0, hop: 0 } };
   let front = [-1, 0, 1].map(lane => ({ distance: from, b: { ...start.b, lane, x: lane * LANE } }));
   const near = obs.map(o => o);
@@ -46,7 +47,7 @@ function wayThrough(obs, from, to, mode, press = 0.25) {
         else if (act === 'slide' && !slide(run)) continue;
         let ok = true;
         for (let t = 0; t < press - 1e-9 && ok; t += 1 / 60) {
-          const ahead = run.distance + speedAt(run.distance, mode) / 60;
+          const ahead = run.distance + speedAt(points(run.distance), mode) / 60;
           const move = moveBody(run.body, near, run.distance, ahead, 1 / 60);
           run.distance = ahead;
           ok = !move.wall && !touching(run.body, near, ahead);
@@ -65,10 +66,14 @@ test('every piece of path can be run without a bump, at every pace', () => {
   for (const mode of [1, 2, 3]) {
     for (const name of PIECE_NAMES) {
       for (let seed = 1; seed <= 25; seed++) {
-        for (const at of [30, 700, 2400]) {
-          const run = makeRun({ mode, rng: makeRng(seed * 31 + at) });
-          const end = addPiece(run, name, at, at < 100 ? 0 : 2);
-          assert.ok(wayThrough(run.obs, at - 22, end + 6, mode), `${name} at pace ${mode}, seed ${seed}, ${at} m`);
+        for (const score of [0, 700, 1500, 9000]) {
+          const at = 100;
+          const run = Object.assign(makeRun({ mode, rng: makeRng(seed * 31 + score) }), { distance: 28, points: score });
+          const end = addPiece(run, name, at, score < 100 ? 0 : 2);
+          // The buddy may come by with hardly a dewdrop, or with all of them in the sunshine.
+          for (const each of [1, 4.6]) {
+            assert.ok(wayThrough(run.obs, at - 22, end + 6, mode, d => score + (d - 28) * each), `${name} at pace ${mode}, seed ${seed}, ${score} points`);
+          }
         }
       }
     }
@@ -83,6 +88,7 @@ test('long runs always leave a way through', () => {
       // Lay the whole path the way the game does, a view ahead at a time.
       while (run.distance < 1500) {
         run.distance += 40;
+        run.points = run.distance * 2;
         run.body.lane = 0;
         run.grace = 99;
         stepRun(run, 1 / 120);
@@ -95,7 +101,7 @@ test('long runs always leave a way through', () => {
       for (let from = 5; from < 1400; from += 120) {
         const part = obs.filter(o => o.at + (o.len || 0) > from - 4 && o.at < from + 190);
         const free = !part.some(o => o.at - RAMP < from + 6 && o.at + (o.len || 0) > from - 6);
-        if (free) assert.ok(wayThrough(part, from, from + 130, mode), `pace ${mode}, seed ${seed}, from ${from} m`);
+        if (free) assert.ok(wayThrough(part, from, from + 130, mode, d => d * 2), `pace ${mode}, seed ${seed}, from ${from} m`);
       }
     }
   }
@@ -299,6 +305,49 @@ test('a missing question never stops the run, and Arcade play never asks', () =>
   for (let i = 0; i < 60 * 100; i++) { arcade.grace = 9; assert.ok(!types(stepRun(arcade, 1 / 60)).includes('gate')); }
 });
 
+test('the higher the score, the faster the run, one number at a time', () => {
+  for (const mode of [1, 2, 3]) {
+    const run = empty({ mode });
+    const seen = [];
+    let v = 0;
+    for (let points = 0; points < 2000; points += 100) {
+      run.points = points;
+      go(run, 1.5);
+      assert.ok(run.v >= v - 1e-9, 'never slower for a better score');
+      v = run.v;
+    }
+    assert.ok(v > PACES[mode - 1].start * 1.6, 'much faster than at the start');
+    const climb = empty({ mode });
+    climb.points = LEVEL_POINTS - 3;
+    seen.push(...go(climb, 1).filter(e => e.type === 'faster'));
+    assert.deepEqual(seen, [{ type: 'faster', level: 2 }], 'the game says so once');
+    // The number stops where the speed does.
+    const top = speedLevel(1e6, mode);
+    assert.equal(speedAt((top - 1) * LEVEL_POINTS, mode), PACES[mode - 1].top);
+    assert.ok(speedAt((top - 2) * LEVEL_POINTS, mode) < PACES[mode - 1].top);
+  }
+});
+
+test('the boss chases at the start and after a bump, stays close at one heart, and never hurries a question', () => {
+  const run = empty();
+  assert.ok(bossGap(run) < BOSS_FAR);
+  go(run, CHASE_START + 0.1);
+  assert.equal(bossGap(run), BOSS_FAR);
+  add(run, 'tall', 0, run.distance + 2);
+  assert.ok(types(go(run, 1)).includes('bump'));
+  const close = bossGap(run);
+  assert.ok(close < BOSS_FAR);
+  go(run, 8);
+  assert.equal(bossGap(run), BOSS_FAR, 'two hearts: it falls behind again');
+  run.hearts = 1;
+  assert.ok(bossGap(run) < BOSS_FAR && bossGap(run) >= close);
+  run.quiz = { stage: 'open' };
+  assert.equal(bossGap(run), BOSS_FAR);
+  run.quiz = null;
+  run.over = true;
+  assert.equal(bossGap(run), 0);
+});
+
 test('paces build up and stop at a top speed; the garden changes along the way', () => {
   for (const mode of [1, 2, 3]) {
     assert.ok(speedAt(300, mode) > speedAt(0, mode));
@@ -347,11 +396,12 @@ test('Sprout Scamper is on the shelf with a controller map, Arcade play, a pictu
   const built = inventory(fileURLToPath(root));
   assert.ok(built.sidecars().includes('sidecars/sprout-scamper/index.html'));
   const files = built.offline();
-  for (const path of ['index.html', 'scamper.css', 'game.mjs', 'kit.mjs', 'logic.mjs', 'view.mjs']) assert.ok(files['./sidecars/sprout-scamper/' + path], path);
+  for (const path of ['index.html', 'scamper.css', 'game.mjs', 'kit.mjs', 'logic.mjs', 'view.mjs', 'chaser.mjs']) assert.ok(files['./sidecars/sprout-scamper/' + path], path);
   assert.ok(files['./icons/gameplay/sprout-scamper.jpg']);
   assert.match(readFileSync(new URL('Dockerfile', root), 'utf8'), /COPY sidecars\/sprout-scamper /);
   // Every script and style it loads is part of the site: nothing comes from another host.
-  for (const path of ['index.html', 'scamper.css', 'game.mjs', 'kit.mjs', 'logic.mjs', 'view.mjs']) {
+  for (const lib of ['boss-design', 'boss-builder', 'boss-model', 'boss-catch']) assert.ok(files[`./lib/${lib}.mjs`], lib);
+  for (const path of ['index.html', 'scamper.css', 'game.mjs', 'kit.mjs', 'logic.mjs', 'view.mjs', 'chaser.mjs']) {
     assert.doesNotMatch(readFileSync(new URL('sidecars/sprout-scamper/' + path, root), 'utf8'), /https?:\/\//, path);
   }
   // The question is said while the game goes on: waiting for the voice would freeze the frame's touches.
