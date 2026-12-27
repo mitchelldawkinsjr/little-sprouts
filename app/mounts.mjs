@@ -80,7 +80,7 @@ import {
   sidecarGame,
   sidecarIsBuilt,
   stopSidecar
-} from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1-fit1-crush1';
+} from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1-fit1-crush1-scamper1';
 import {
   SHELF_META,
   shelfOf as shelfIdOf,
@@ -1519,12 +1519,12 @@ export function registerMounts(rt) {
           // Arcade picture rounds: the goal was said at the start; don't stop play to read it each time.
           if (rt.game?.freePlay && side.arcadeVia === 'pictures') return;
           // Garden gulp and Garden dash keep moving while the question is read, so just say it.
-          if (rt.game?.mode === 'gulp' || rt.game?.mode === 'dash' || rt.game?.mode === 'boss' || rt.game?.mode === 'deliveries' || rt.game?.mode === 'moon-swing' || rt.game?.mode === 'paint-rivals') { if (!rt.game.finished) rt.say(rt.game.prompt); return; }
+          if (rt.game?.mode === 'gulp' || rt.game?.mode === 'dash' || rt.game?.mode === 'boss' || rt.game?.mode === 'deliveries' || rt.game?.mode === 'moon-swing' || rt.game?.mode === 'paint-rivals' || rt.game?.mode === 'sprout-scamper') { if (!rt.game.finished) rt.say(rt.game.prompt); return; }
           if (rt.game && !rt.game.finished) rt.askBeforePlay(rt.game.prompt);
         },
         onReplay() {
           if (!rt.game || rt.game.finished) return;
-          if (rt.game.mode === 'moon-swing') rt.say(rt.game.prompt);
+          if (rt.game.mode === 'moon-swing' || rt.game.mode === 'sprout-scamper') rt.say(rt.game.prompt);
           else rt.askBeforePlay(rt.game.prompt);
         },
         onNeed(data) {

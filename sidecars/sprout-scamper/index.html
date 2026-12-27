@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="/lib/lite-mode.js?v=lite1"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#7cc957">
+  <title>Sprout Scamper · Little Sprouts</title>
+  <link rel="stylesheet" href="/lib/game-touch.css?v=1">
+  <link rel="stylesheet" href="./scamper.css?v=1">
+  <script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js?v=r187"}}</script>
+</head>
+<body data-game-touch-canvas>
+  <main aria-label="Sprout Scamper">
+    <canvas id="world" tabindex="0" aria-label="A garden path with three lanes. Your garden buddy runs ahead. Move left and right, hop over pots, and slide under vines."></canvas>
+    <div id="signs" aria-hidden="true"></div>
+    <nav id="paces" aria-label="How fast" data-pad-menu data-touch-ignore hidden>
+      <button type="button" value="1" aria-pressed="true">1 <small>Easy</small></button>
+      <button type="button" value="2" aria-pressed="false">2 <small>Harder</small></button>
+      <button type="button" value="3" aria-pressed="false">3 <small>Very tough</small></button>
+    </nav>
+    <header id="hud" hidden>
+      <div class="pills">
+        <div class="pill" id="points-pill"><strong id="points">0</strong><span>points</span></div>
+        <div class="pill"><span aria-hidden="true">💧</span><strong id="drops">0</strong></div>
+        <div class="pill" id="hearts" role="img" aria-label="3 hearts">♥♥♥</div>
+        <div class="pill power" id="power" hidden></div>
+      </div>
+      <button id="pause" type="button" data-game-touch aria-label="Pause" title="Pause (P)">Ⅱ</button>
+    </header>
+    <section id="question" aria-labelledby="prompt" data-touch-ignore hidden>
+      <div class="ask">
+        <p id="prompt" role="status"></p>
+        <button id="hear" type="button" aria-label="Hear the question again">🔊</button>
+      </div>
+      <div id="show"></div>
+      <div id="answers" data-game-tap></div>
+      <p id="ask-note"></p>
+    </section>
+    <p id="notice" role="status" hidden></p>
+    <section id="menu" aria-labelledby="headline" data-pad-menu data-touch-ignore>
+      <div class="card">
+        <p id="eyebrow">LITTLE SPROUTS · RUN, HOP &amp; SLIDE</p>
+        <h1 id="headline">Sprout Scamper</h1>
+        <p id="description">Your garden buddy is off up the garden path!</p>
+        <div id="score" hidden></div>
+        <p id="goal"></p>
+        <p id="flowers" role="img" aria-label="No flowers grown yet"></p>
+        <div class="actions">
+          <button id="play" class="primary" type="button" disabled>Loading…</button>
+          <button id="practice" type="button" hidden>Run with questions</button>
+          <button id="stars" type="button" hidden>⭐ See my stars</button>
+          <button id="home" type="button" hidden>Start card</button>
+        </div>
+        <p id="how"></p>
+      </div>
+    </section>
+    <div id="count" hidden><strong id="count-digit"></strong></div>
+  </main>
+  <script type="module" src="./game.mjs?v=1"></script>
+</body>
+</html>

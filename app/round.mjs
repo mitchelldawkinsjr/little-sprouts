@@ -64,7 +64,7 @@ import { stopCrayon } from '../games/crayon.js?v=crayon-more-sfx1';
 import { stopMarble } from '../games/marble.js?v=gear2-sfx1';
 import { stopBridge } from '../games/bridge.js?v=gear2-sfx1-look1';
 import { stopMaze } from '../games/maze.js?v=gear2-sfx1';
-import { lessonResult, postSidecar, sidecarGame, stopSidecar } from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1-fit1-crush1';
+import { lessonResult, postSidecar, sidecarGame, stopSidecar } from '../lib/sidecar.js?v=power9-slam2-keys1-bowl1-fit1-crush1-scamper1';
 import { $, esc } from './runtime.mjs?v=lean-r2';
 import { ARCADE } from './arcade-modes.mjs?v=aviator1';
 
@@ -256,6 +256,8 @@ export function registerRound(rt) {
             ? (ok ? 'Yes! Golden ball!' : 'Not yet. Pick another one.')
           : g.mode === 'sprout-crush'
             ? (ok ? 'Yes! A garden boost!' : 'Not yet. Pick another one.')
+          : g.mode === 'sprout-scamper'
+            ? (ok ? 'Yes! Power-up!' : 'Not yet. Try another gate.')
           : g.mode === 'canyon-pods'
             ? (ok ? 'Yes! Boost and shield!' : 'Not yet. Pick another one.')
           : g.mode === 'inkwave'

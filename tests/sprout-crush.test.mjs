@@ -244,7 +244,7 @@ test('the shelf, controller, speech, discovery, and offline bundle include Sprou
   assert.equal(sidecarAlone(spec).href, 'sidecars/sprout-crush/index.html');
   assert.equal(contextFor(spec.id), 'gameHost');
   assert.equal(GAME_ADDED['sprout-crush'], '2026-12-19');
-  assert.equal(NEW_GAMES[0], 'sprout-crush');
+  assert.ok(NEW_GAMES.includes('sprout-crush'));
   // A simple controller map: lib/pad.js turns the stick into arrows and the buttons into keys.
   const map = padMapFor('http://localhost/sidecars/sprout-crush/index.html');
   assert.deepEqual(map.keys, { a: 'Space', rt: 'Space', x: 'KeyH' });
