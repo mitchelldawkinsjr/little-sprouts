@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test:iphone": "node iphone-speech.mjs && node iphone-app-speech.mjs",
-    "test:rivals": "node paint-rivals-layout.mjs"
+    "test:rivals": "node paint-rivals-layout.mjs",
+    "test:scamper": "node sprout-scamper-play.mjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"

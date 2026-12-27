@@ -47,7 +47,7 @@ jobs:
 
   iphone-speech:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       matrix:
         browser: [webkit, chromium]
@@ -67,10 +67,14 @@ jobs:
         run: npm --prefix tools/browser run test:rivals
         env:
           SPEECH_BROWSER: ${{ matrix.browser }}
-      - name: Upload Paint Rivals phone screenshots
+      - name: Play Sprout Scamper at phone and tablet sizes
+        run: npm --prefix tools/browser run test:scamper
+        env:
+          SPEECH_BROWSER: ${{ matrix.browser }}
+      - name: Upload phone and tablet screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: paint-rivals-${{ matrix.browser }}
+          name: game-screens-${{ matrix.browser }}
           path: tools/browser/artifacts/*.png
           if-no-files-found: ignore
