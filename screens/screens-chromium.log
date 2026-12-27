@@ -7,15 +7,10 @@ chromium small-phone: cards, buttons and swipes
 chromium phone-sideways: cards, buttons and swipes
 chromium tablet: cards, buttons and swipes
 chromium tablet-sideways: cards, buttons and swipes
-node:internal/modules/run_main:107
-    triggerUncaughtException(
-    ^
-
-frame.waitForFunction: Timeout 90000ms exceeded.
-    at learning (/home/runner/work/little-sprouts/little-sprouts/tools/browser/sprout-scamper-play.mjs:137:15)
-    at async file:///home/runner/work/little-sprouts/little-sprouts/tools/browser/sprout-scamper-play.mjs:255:39 {
-  log: [],
-  name: 'TimeoutError'
-}
-
-Node.js v24.24.0
+chromium phone: a question from gate to stars
+chromium small-phone: a question from gate to stars
+chromium phone-sideways: a question from gate to stars
+chromium tablet: a question from gate to stars
+chromium tablet-sideways: a question from gate to stars
+chromium keyboard and controller
+chromium Arcade play
