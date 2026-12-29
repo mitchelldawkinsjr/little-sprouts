@@ -2,21 +2,19 @@
 > test:scamper
 > node sprout-scamper-play.mjs
 
-chromium frames in a second: 64
+chromium frames in a second: 63
 chromium phone: cards and swipes
 chromium small-phone: cards and swipes
 chromium phone-sideways: cards and swipes
 chromium tablet: cards and swipes
 chromium tablet-sideways: cards and swipes
-node:internal/modules/run_main:107
-    triggerUncaughtException(
-    ^
-
-frame.waitForFunction: Timeout 90000ms exceeded.
-    at learning (/home/runner/work/little-sprouts/little-sprouts/tools/browser/sprout-scamper-play.mjs:306:15)
-    at async file:///home/runner/work/little-sprouts/little-sprouts/tools/browser/sprout-scamper-play.mjs:454:39 {
-  log: [],
-  name: 'TimeoutError'
-}
-
-Node.js v24.24.0
+chromium phone: a question from gate to stars
+chromium small-phone: a question from gate to stars
+chromium phone-sideways: a question from gate to stars
+chromium tablet: a question from gate to stars
+chromium tablet-sideways: a question from gate to stars
+chromium phone: swipes inside the app
+chromium phone-sideways: swipes inside the app
+chromium tablet: swipes inside the app
+chromium keyboard and controller
+chromium Arcade play
