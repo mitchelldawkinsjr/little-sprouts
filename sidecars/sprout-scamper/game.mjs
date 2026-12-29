@@ -93,8 +93,9 @@ addEventListener('keydown', e => {
 /* ---------- swipes ---------- */
 // Swipe anywhere: on the garden, over the numbers, or across the question. One swipe, one move.
 const swipes = makeSwipes();
-let swipedAt = -Infinity;
+let swiped = false; // the last touch was a swipe across the question
 addEventListener('pointerdown', e => {
+  swiped = false;
   if (e.pointerType === 'touch' && !touchDevice) { touchDevice = true; paintHow(); }
   // A finger already down when the count says Go! can swipe right away.
   if ((phase !== 'run' && phase !== 'count') || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -112,9 +113,9 @@ addEventListener('pointermove', e => {
 }, true);
 addEventListener('pointerup', e => {
   if (!swipes.has(e.pointerId)) return;
-  const { way, tap, swiped } = swipes.up(e.pointerId, e.clientX, e.clientY);
+  const { way, tap } = swipes.up(e.pointerId, e.clientX, e.clientY);
   MOVES[way]?.();
-  if (swiped && e.target !== canvas) swipedAt = performance.now();
+  swiped = !tap && e.target !== canvas;
   if (!tap || e.target !== canvas || !live()) return;
   // A tap on a lane picks it while the gates are up. Any other tap is a hop.
   if (run.quiz?.stage === 'open') {
@@ -126,7 +127,7 @@ addEventListener('pointerup', e => {
 addEventListener('pointercancel', e => swipes.drop(e.pointerId), true);
 // A swipe that starts and ends on an answer is a swipe, not a press on that answer.
 $('question').addEventListener('click', e => {
-  if (e.detail && performance.now() - swipedAt < 350) { e.preventDefault(); e.stopPropagation(); }
+  if (e.detail && swiped) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 const letGo = () => swipes.clear();
 

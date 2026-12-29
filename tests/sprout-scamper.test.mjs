@@ -456,11 +456,11 @@ test('a thumb resting on the glass does not block the other hand', () => {
   swipes.down(1, 40, 700);
   assert.deepEqual(draw([[250, 500], [170, 500]], { swipes, id: 2 }).moves, ['left']);
   assert.equal(swipes.move(1, 41, 701), '');
-  assert.deepEqual(swipes.up(1, 41, 701), { way: '', tap: true, swiped: false });
+  assert.deepEqual(swipes.up(1, 41, 701), { way: '', tap: true });
   swipes.down(3, 10, 10);
   swipes.clear();
   assert.equal(swipes.move(3, 200, 10), '');
-  assert.deepEqual(swipes.up(3, 200, 10), { way: '', tap: false, swiped: false });
+  assert.deepEqual(swipes.up(3, 200, 10), { way: '', tap: false });
 });
 
 test('phones and tablets play by swipe: no round buttons, and the words on the screen say so', () => {

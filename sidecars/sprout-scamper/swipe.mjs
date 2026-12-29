@@ -38,15 +38,15 @@ export function makeSwipes() {
     move,
     down(id, x, y) { fingers.set(id, { x, y, way: '' }); },
     has: id => fingers.has(id),
-    /** The finger lifted. `way` is a last move, if any; `tap` says it never went anywhere; `swiped` that it made a move. */
+    /** The finger lifted. `way` is a last move, if any; `tap` says it never went anywhere. */
     up(id, x, y) {
       const f = fingers.get(id);
-      if (!f) return { way: '', tap: false, swiped: false };
+      if (!f) return { way: '', tap: false };
       let way = move(id, x, y);
       const dx = x - f.x, dy = y - f.y;
       if (!f.way && Math.max(Math.abs(dx), Math.abs(dy)) >= TAP) way = f.way = wayOf(dx, dy);
       fingers.delete(id);
-      return { way, tap: !f.way, swiped: !!f.way };
+      return { way, tap: !f.way };
     },
     drop(id) { fingers.delete(id); },
     clear() { fingers.clear(); },
