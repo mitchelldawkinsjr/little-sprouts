@@ -11,6 +11,7 @@ import {
   addPiece, bossGap, floorAt, givePower, jump, makeRng, makeRun, markGate, moveBody, openGates, pace, placeAt, readSave, recordRun, skipGates, slide,
   speedAt, speedLevel, spotOf, statOf, steer, stepRun, touching,
 } from '../sidecars/sprout-scamper/logic.mjs';
+import { SWIPE, TAP, TURN, makeSwipes } from '../sidecars/sprout-scamper/swipe.mjs';
 
 const root = new URL('../', import.meta.url);
 const go = (run, seconds, each) => {
@@ -396,15 +397,78 @@ test('Sprout Scamper is on the shelf with a controller map, Arcade play, a pictu
   const built = inventory(fileURLToPath(root));
   assert.ok(built.sidecars().includes('sidecars/sprout-scamper/index.html'));
   const files = built.offline();
-  for (const path of ['index.html', 'scamper.css', 'game.mjs', 'kit.mjs', 'logic.mjs', 'view.mjs', 'chaser.mjs']) assert.ok(files['./sidecars/sprout-scamper/' + path], path);
+  for (const path of ['index.html', 'scamper.css', 'game.mjs', 'kit.mjs', 'logic.mjs', 'view.mjs', 'chaser.mjs', 'swipe.mjs']) assert.ok(files['./sidecars/sprout-scamper/' + path], path);
   assert.ok(files['./icons/gameplay/sprout-scamper.jpg']);
   assert.match(readFileSync(new URL('Dockerfile', root), 'utf8'), /COPY sidecars\/sprout-scamper /);
   // Every script and style it loads is part of the site: nothing comes from another host.
   for (const lib of ['boss-design', 'boss-builder', 'boss-model', 'boss-catch']) assert.ok(files[`./lib/${lib}.mjs`], lib);
-  for (const path of ['index.html', 'scamper.css', 'game.mjs', 'kit.mjs', 'logic.mjs', 'view.mjs', 'chaser.mjs']) {
+  for (const path of ['index.html', 'scamper.css', 'game.mjs', 'kit.mjs', 'logic.mjs', 'view.mjs', 'chaser.mjs', 'swipe.mjs']) {
     assert.doesNotMatch(readFileSync(new URL('sidecars/sprout-scamper/' + path, root), 'utf8'), /https?:\/\//, path);
   }
   // The question is said while the game goes on: waiting for the voice would freeze the frame's touches.
   const mounts = readFileSync(new URL('app/mounts.mjs', root), 'utf8');
   assert.equal(mounts.match(/mode === 'sprout-scamper'\) (?:\{ if \(!rt\.game\.finished\) )?rt\.say\(rt\.game\.prompt\)/g)?.length, 2);
+});
+
+/** Draw a path with one finger, a few pixels at a time, and list the moves it makes. */
+function draw(points, { step = 4, swipes = makeSwipes(), id = 1 } = {}) {
+  let [x, y] = points[0];
+  const moves = [];
+  swipes.down(id, x, y);
+  for (const [toX, toY] of points.slice(1)) {
+    const n = Math.max(1, Math.ceil(Math.hypot(toX - x, toY - y) / step)), fromX = x, fromY = y;
+    for (let i = 1; i <= n; i++) {
+      x = fromX + (toX - fromX) * i / n;
+      y = fromY + (toY - fromY) * i / n;
+      moves.push(swipes.move(id, x, y));
+    }
+  }
+  const end = swipes.up(id, x, y);
+  return { moves: [...moves, end.way].filter(Boolean), tap: end.tap };
+}
+
+test('one swipe is one move, however long, fast or slow it is', () => {
+  for (const [way, dx, dy] of [['left', -1, 0.2], ['right', 1, -0.2], ['up', 0.2, -1], ['down', -0.2, 1]]) {
+    for (const far of [SWIPE + 1, 60, 120, 300]) {
+      for (const step of [1, 4, 17, 1000]) {
+        assert.deepEqual(draw([[200, 400], [200 + dx * far, 400 + dy * far]], { step }), { moves: [way], tap: false }, `${way}, ${far} pixels, ${step} at a time`);
+      }
+    }
+  }
+});
+
+test('a flick that lifts early is still a move, and only a still finger is a tap', () => {
+  assert.deepEqual(draw([[200, 400], [200 - TAP - 2, 402]]), { moves: ['left'], tap: false });
+  assert.deepEqual(draw([[200, 400], [203, 396]]), { moves: [], tap: true });
+  assert.ok(TAP < SWIPE && SWIPE < TURN);
+});
+
+test('one finger makes two moves by turning, and a curved swipe stays one', () => {
+  assert.deepEqual(draw([[100, 500], [170, 495], [175, 430]]).moves, ['right', 'up']);
+  assert.deepEqual(draw([[100, 500], [170, 500], [90, 500]]).moves, ['right', 'left']);
+  assert.deepEqual(draw([[100, 500], [100, 420], [30, 420]], { step: 25 }).moves, ['up', 'left']);
+  // A thumb swings in an arc: it goes right and sinks a little at the end.
+  assert.deepEqual(draw([[100, 500], [150, 490], [190, 497], [205, 515]]).moves, ['right']);
+});
+
+test('a thumb resting on the glass does not block the other hand', () => {
+  const swipes = makeSwipes();
+  swipes.down(1, 40, 700);
+  assert.deepEqual(draw([[250, 500], [170, 500]], { swipes, id: 2 }).moves, ['left']);
+  assert.equal(swipes.move(1, 41, 701), '');
+  assert.deepEqual(swipes.up(1, 41, 701), { way: '', tap: true, swiped: false });
+  swipes.down(3, 10, 10);
+  swipes.clear();
+  assert.equal(swipes.move(3, 200, 10), '');
+  assert.deepEqual(swipes.up(3, 200, 10), { way: '', tap: false, swiped: false });
+});
+
+test('phones and tablets play by swipe: no round buttons, and the words on the screen say so', () => {
+  const read = path => readFileSync(new URL(path, root), 'utf8');
+  const game = read('sidecars/sprout-scamper/game.mjs');
+  assert.doesNotMatch(game, /attachTouchControls/);
+  for (const text of [game, sidecarGame('sprout-scamper').howTo]) assert.doesNotMatch(text, /tap the round buttons/i);
+  assert.match(sidecarGame('sprout-scamper').howTo, /swipe anywhere on the garden/);
+  // A swipe can cross the question too, so the browser must not take it there for a scroll.
+  assert.match(read('sidecars/sprout-scamper/index.html'), /<section id="question"[^>]*\bdata-game-touch\b/);
 });
