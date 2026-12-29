@@ -1,0 +1,22 @@
+
+> test:scamper
+> node sprout-scamper-play.mjs
+
+webkit frames in a second: 45
+webkit phone: cards and swipes
+webkit small-phone: cards and swipes
+webkit phone-sideways: cards and swipes
+webkit tablet: cards and swipes
+webkit tablet-sideways: cards and swipes
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+frame.waitForFunction: Timeout 90000ms exceeded.
+    at learning (/home/runner/work/little-sprouts/little-sprouts/tools/browser/sprout-scamper-play.mjs:306:15)
+    at async file:///home/runner/work/little-sprouts/little-sprouts/tools/browser/sprout-scamper-play.mjs:454:39 {
+  log: [],
+  name: 'TimeoutError'
+}
+
+Node.js v24.24.0
