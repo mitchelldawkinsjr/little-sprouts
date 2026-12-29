@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#7cc957">
   <title>Sprout Scamper · Little Sprouts</title>
   <link rel="stylesheet" href="/lib/game-touch.css?v=1">
-  <link rel="stylesheet" href="./scamper.css?v=2">
+  <link rel="stylesheet" href="./scamper.css?v=3">
   <script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js?v=r187"}}</script>
 </head>
 <body data-game-touch-canvas>
@@ -23,17 +23,17 @@
       </div>
       <button id="pause" type="button" data-game-touch aria-label="Pause" title="Pause (P)">Ⅱ</button>
     </header>
-    <section id="question" aria-labelledby="prompt" data-touch-ignore hidden>
+    <section id="question" aria-labelledby="prompt" data-game-touch hidden>
       <div class="ask">
         <p id="prompt" role="status"></p>
         <button id="hear" type="button" aria-label="Hear the question again">🔊</button>
       </div>
       <div id="show"></div>
-      <div id="answers" data-game-tap></div>
+      <div id="answers"></div>
       <p id="ask-note"></p>
     </section>
     <p id="notice" role="status" hidden></p>
-    <section id="menu" aria-labelledby="headline" data-pad-menu data-touch-ignore>
+    <section id="menu" aria-labelledby="headline" data-pad-menu>
       <div class="card">
         <p id="eyebrow">LITTLE SPROUTS · RUN, HOP &amp; SLIDE</p>
         <h1 id="headline">Sprout Scamper</h1>
@@ -62,13 +62,13 @@
       </div>
     </section>
     <!-- After the card, so a controller starts on the card's first button. -->
-    <nav id="paces" aria-label="How fast" data-pad-menu data-touch-ignore hidden>
+    <nav id="paces" aria-label="How fast" data-pad-menu hidden>
       <button type="button" value="1" aria-pressed="true">1 <small>Easy</small></button>
       <button type="button" value="2" aria-pressed="false">2 <small>Harder</small></button>
       <button type="button" value="3" aria-pressed="false">3 <small>Very tough</small></button>
     </nav>
     <div id="count" hidden><strong id="count-digit"></strong></div>
   </main>
-  <script type="module" src="./game.mjs?v=2"></script>
+  <script type="module" src="./game.mjs?v=3"></script>
 </body>
 </html>
