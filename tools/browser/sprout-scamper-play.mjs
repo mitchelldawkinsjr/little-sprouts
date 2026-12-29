@@ -1,5 +1,5 @@
-// Plays Sprout Scamper in a real browser at phone and tablet sizes: the cards fit, the round buttons
-// are on the screen, swipes, keys and a controller move the buddy, and a question works from gate to stars.
+// Plays Sprout Scamper in a real browser at phone and tablet sizes: the cards fit, touch swipes, keys and
+// a controller move the buddy, a question works from gate to stars, and swipes work inside the real app.
 // Run from repository root: npm --prefix tools/browser run test:scamper
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -57,6 +57,62 @@ const running = frame => frame.waitForFunction(() => window.__scamper?.phase ===
 const calm = frame => frame.evaluate(() => { const { run } = window.__scamper; run.obs = []; run.nextRow = 1e9; run.nextGift = 1e9; run.hearts = 3; });
 const shot = (page, name) => page.screenshot({ path: `${folder}sprout-scamper-${engine}-${name}.png` });
 
+/**
+ * Fingers on the glass, in page coordinates, on the page and through its frames. Chromium gets real touch
+ * input, so the browser's own scrolling could take a finger away. WebKit's driver only taps, so there the
+ * same pointer events are sent to whatever is under the finger.
+ */
+async function hands(context, page) {
+  const down = new Map();
+  if (engine === 'chromium') {
+    const cdp = await context.newCDPSession(page);
+    const tell = type => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...down].map(([id, [x, y]]) => ({ id, x, y })) });
+    return {
+      async down(id, x, y) { down.set(id, [x, y]); await tell('touchStart'); },
+      async move(id, x, y) { down.set(id, [x, y]); await tell('touchMove'); },
+      async up(id) { down.delete(id); await tell(down.size ? 'touchMove' : 'touchEnd'); },
+    };
+  }
+  const tell = (type, id) => page.evaluate(([kind, pointerId, [x, y]]) => {
+    window.__held ||= new Map();
+    if (kind === 'pointerdown') {
+      let el = document.elementFromPoint(x, y), left = 0, top = 0;
+      while (el?.tagName === 'IFRAME') {
+        const box = el.getBoundingClientRect();
+        left += box.left + el.clientLeft; top += box.top + el.clientTop;
+        el = el.contentDocument.elementFromPoint(x - left, y - top);
+      }
+      window.__held.set(pointerId, { el, left, top });
+    }
+    const { el, left, top } = window.__held.get(pointerId);
+    el.dispatchEvent(new el.ownerDocument.defaultView.PointerEvent(kind, { bubbles: true, cancelable: true, pointerId, pointerType: 'touch', isPrimary: pointerId === 1, clientX: x - left, clientY: y - top }));
+  }, [type, id, down.get(id)]);
+  return {
+    async down(id, x, y) { down.set(id, [x, y]); await tell('pointerdown', id); },
+    async move(id, x, y) { down.set(id, [x, y]); await tell('pointermove', id); },
+    async up(id) { await tell('pointerup', id); down.delete(id); },
+  };
+}
+/** Swipe from a point through each [dx, dy] in turn without lifting. steps: 1 is a flick. */
+async function swipe(hand, x, y, legs, { steps = 4, id = 1 } = {}) {
+  await hand.down(id, x, y);
+  for (const [dx, dy] of legs) {
+    for (let i = 1; i <= steps; i++) await hand.move(id, x + dx * i / steps, y + dy * i / steps);
+    x += dx; y += dy;
+  }
+  await hand.up(id);
+}
+/** What the game made of it, once it has had a few frames to do too much. */
+async function becomes(frame, want, what) {
+  const now = () => frame.evaluate(() => { const { run } = window.__scamper; return { lane: run.body.lane, jumps: run.stats.jumps, slides: run.stats.slides }; });
+  await frame.waitForFunction(w => { const { run } = window.__scamper; return (w.lane ?? run.body.lane) === run.body.lane && (w.jumps ?? 0) <= run.stats.jumps && (w.slides ?? 0) <= run.stats.slides; }, want, { timeout: 5000 }).catch(() => {});
+  await frame.waitForTimeout(150);
+  const got = await now();
+  for (const [key, value] of Object.entries(want)) assert.equal(got[key], value, `${engine} ${what}: ${key} should be ${value}: ${JSON.stringify(got)}`);
+}
+const settled = frame => frame.waitForFunction(() => { const b = window.__scamper.run.body; return b.y === 0 && b.vy === 0 && b.slide === 0 && b.hop <= 0; });
+const tally = frame => frame.evaluate(() => ({ jumps: window.__scamper.run.stats.jumps, slides: window.__scamper.run.stats.slides }));
+
 async function ownPage(size) {
   const { context, page } = await open(size);
   await page.goto(GAME, { waitUntil: 'domcontentloaded' });
@@ -109,34 +165,100 @@ async function ownPage(size) {
   });
   await page.waitForTimeout(500);
   await shot(page, `${size.name}-run`);
-  const pads = await page.locator('.vg-btn').evaluateAll(list => list.filter(n => getComputedStyle(n).display !== 'none').map(n => n.getBoundingClientRect().toJSON()));
-  assert.equal(pads.length, 4, `${engine} ${size.name}: four round buttons show on a touch screen`);
-  pads.forEach((r, i) => { inside(r, size, 'a round button'); pads.slice(i + 1).forEach(o => apart(r, o, size, 'two round buttons')); });
-  assert.ok(pads.every(r => r.width >= 60), 'round buttons are big enough for small thumbs');
+  assert.equal(await page.locator('.vg-btn').count(), 0, `${engine} ${size.name}: no round buttons on the garden`);
 
-  // Swipes on the garden, then a round button.
+  // Swipes with a real finger's length, from every part of the screen.
   await calm(page);
-  const lane = () => page.evaluate(() => window.__scamper.run.body.lane);
-  const swipe = async (dx, dy) => {
-    const x = size.width / 2, y = size.height * 0.45;
-    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 3 }); await page.mouse.up();
-  };
-  await swipe(-40, 2);
-  assert.equal(await lane(), -1, `${engine} ${size.name}: a swipe changes lanes once`);
-  await swipe(40, 2);
-  assert.equal(await lane(), 0);
-  const count = k => page.evaluate(key => window.__scamper.run.stats[key], k);
-  const slides = await count('slides');
-  await swipe(0, 40);
-  assert.equal(await count('slides'), slides + 1, 'a swipe down slides');
-  await page.waitForFunction(() => window.__scamper.run.body.slide === 0);
-  const jumps = await count('jumps');
-  await swipe(0, -40);
-  assert.equal(await count('jumps'), jumps + 1, 'a swipe up hops');
-  const right = [...pads].sort((a, b) => a.x - b.x)[1];
-  await page.touchscreen.tap(right.x + right.width / 2, right.y + right.height / 2);
-  await page.waitForFunction(() => window.__scamper.run.body.lane === 1);
-  assert.equal(await count('jumps'), jumps + 1, 'a tap on a round button is not a hop as well');
+  const hand = await hands(context, page);
+  const { width: w, height: h } = size;
+  const at = `${size.name}`;
+  const start = await tally(page);
+  await swipe(hand, w * 0.6, h * 0.5, [[-120, 8]]);
+  await becomes(page, { lane: -1, ...start }, `${at}, a long swipe left`);
+  await swipe(hand, w * 0.3, h * 0.5, [[150, -10]], { steps: 12 });
+  await becomes(page, { lane: 0, ...start }, `${at}, a long swipe right goes one lane, not two`);
+  // Where the round buttons used to be: bottom left and bottom right.
+  await swipe(hand, 50, h - 50, [[90, 0]]);
+  await becomes(page, { lane: 1, ...start }, `${at}, a swipe from the bottom left corner`);
+  await swipe(hand, w - 45, h - 50, [[-90, 0]], { steps: 1 });
+  await becomes(page, { lane: 0, ...start }, `${at}, a flick from the bottom right corner`);
+  await swipe(hand, w - 50, h - 50, [[4, -110]]);
+  await becomes(page, { lane: 0, jumps: start.jumps + 1, slides: start.slides }, `${at}, a swipe up`);
+  await settled(page);
+  await swipe(hand, 60, h * 0.4, [[4, 110]]);
+  await becomes(page, { lane: 0, jumps: start.jumps + 1, slides: start.slides + 1 }, `${at}, a swipe down`);
+  await settled(page);
+  // Over the numbers at the top.
+  await swipe(hand, w * 0.4, 30, [[-80, 0]]);
+  await becomes(page, { lane: -1 }, `${at}, a swipe over the numbers`);
+  // Two moves in one touch: right, then up.
+  await swipe(hand, w * 0.4, h * 0.7, [[70, 0], [3, -90]]);
+  await becomes(page, { lane: 0, jumps: start.jumps + 2, slides: start.slides + 1 }, `${at}, right then up in one touch`);
+  await settled(page);
+  // A thumb resting on the glass does not get in the way of the other hand.
+  await hand.down(1, 40, h - 60);
+  await swipe(hand, w * 0.7, h * 0.5, [[-90, 0]], { id: 2 });
+  await becomes(page, { lane: -1, jumps: start.jumps + 2 }, `${at}, a swipe while a thumb rests`);
+  await hand.move(1, 70 + 40, h - 60);
+  await hand.up(1);
+  await becomes(page, { lane: 0, jumps: start.jumps + 2 }, `${at}, then the thumb swipes`);
+  // A tap hops, and the pause button still pauses.
+  await page.touchscreen.tap(w * 0.5, h * 0.6);
+  await becomes(page, { lane: 0, jumps: start.jumps + 3 }, `${at}, a tap`);
+  await page.locator('#pause').tap();
+  assert.equal(await page.evaluate(() => window.__scamper.phase), 'pause');
+  assert.match(await page.locator('#how').textContent(), /Swipe left or right/);
+  assert.doesNotMatch(await page.locator('#how').textContent(), /button/);
+  await context.close();
+}
+
+/** The app itself, with the game in the frame the app puts it in, while the app reads the question out. */
+async function insideTheApp(size) {
+  const { context, page } = await open(size);
+  await context.addInitScript(() => {
+    if (/sprout-scamper/.test(location.pathname)) { history.replaceState(null, '', location.pathname + '?debug'); return; }
+    localStorage.setItem('sprouts-v1', JSON.stringify({ active: 0, sound: true, music: false, voice: 'af_heart', camera: false,
+      profiles: [{ name: 'Swipe check', sprite: 'fox', stage: 'grade2', level: 1, rounds: 5, style: 'tap', words: ['see', 'can', 'the'], stars: 0 }] }));
+    // A voice that starts and does not finish: play must go on while a question is read.
+    Object.defineProperty(window, 'speechSynthesis', { value: { paused: false, getVoices: () => [], cancel() {}, resume() {}, speak(line) { setTimeout(() => line.onstart?.(), 20); } } });
+    window.Worker = class { postMessage(m) { if (m.type === 'SYNTHESIZE') setTimeout(() => this.onmessage?.({ data: { type: 'ERROR', kind: 'miss', id: m.id } }), 50); } };
+  });
+  await page.goto(`${origin}/#play/sprout-scamper`);
+  await page.locator('iframe.sidecar-frame').waitFor();
+  const frame = await (await page.locator('iframe.sidecar-frame').elementHandle()).contentFrame();
+  await frame.locator('#play:enabled').waitFor();
+  assert.equal(await frame.evaluate(() => window.__scamper.context), 'learning');
+  await frame.locator('#play').tap();
+  await running(frame);
+  await calm(frame);
+  await frame.evaluate(() => { window.__scamper.run.nextGate = 1e9; });
+  const box = await page.locator('iframe.sidecar-frame').boundingBox();
+  const hand = await hands(context, page);
+  const x = part => box.x + box.width * part, y = part => box.y + box.height * part;
+  const start = await tally(frame);
+  const what = `the app at ${size.name}`;
+  await swipe(hand, x(0.5), y(0.6), [[-110, 5]]);
+  await becomes(frame, { lane: -1, ...start }, `${what}, a swipe left`);
+  await swipe(hand, x(0.12), y(0.93), [[120, 0]], { steps: 1 });
+  await becomes(frame, { lane: 0, ...start }, `${what}, a flick right from the bottom corner`);
+  await swipe(hand, x(0.4), y(0.8), [[80, 0], [0, -80]]);
+  await becomes(frame, { lane: 1, jumps: start.jumps + 1, slides: start.slides }, `${what}, right then up in one touch`);
+  await settled(frame);
+  await swipe(hand, x(0.85), y(0.5), [[0, 90]]);
+  await becomes(frame, { lane: 1, slides: start.slides + 1 }, `${what}, a swipe down`);
+  assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0], `${what} did not scroll`);
+  // The question comes up and is read out. Swipes and taps on an answer both still work.
+  await calm(frame);
+  await frame.evaluate(() => { const { run } = window.__scamper; run.nextGate = run.distance; });
+  await frame.locator('#question').waitFor({ state: 'visible' });
+  await page.waitForTimeout(400);
+  await swipe(hand, x(0.7), y(0.8), [[-90, 0]]);
+  await becomes(frame, { lane: 0 }, `${what}, a swipe while the question is up`);
+  await frame.evaluate(() => { const { run } = window.__scamper; run.distance = run.quiz.at - 13; run.quiz.touched = false; });
+  await shot(page, `app-${size.name}`);
+  await frame.locator('button.answer').first().tap();
+  const picked = await frame.locator('button.answer').first().getAttribute('data-lane');
+  await becomes(frame, { lane: Number(picked) }, `${what}, a tap on an answer`);
   await context.close();
 }
 
@@ -161,12 +283,22 @@ async function learning(size) {
   await shot(page, `${size.name}-question`);
   for (const pill of await frame.locator('.pill:visible').evaluateAll(list => list.map(n => n.getBoundingClientRect().toJSON()))) apart(panel, pill, size, 'the question and the numbers at the top');
   for (const box of await frame.locator('.answer').evaluateAll(list => list.map(n => n.getBoundingClientRect().toJSON()))) inside(box, size, 'an answer');
-  for (const pad of await frame.locator('.vg-btn').evaluateAll(list => list.filter(n => getComputedStyle(n).display !== 'none').map(n => n.getBoundingClientRect().toJSON()))) apart(panel, pad, size, 'the question and a round button');
   // Slow machines draw only a few frames a second here, so skip most of the walk up to the gates.
   await frame.evaluate(() => { const { run } = window.__scamper; run.distance = Math.max(run.distance, run.quiz.at - 5.3); });
   await frame.waitForFunction(() => window.__scamper.run.v === 0);
   assert.equal(await page.evaluate(() => heard.filter(m => m.type === 'pick').length), 0, 'waiting never counts as an answer');
 
+  // A swipe picks a lane from anywhere, even straight across the question, and starting on an answer.
+  const hand = await hands(context, page);
+  // Back to waiting, so the buddy is not through a gate before the next check.
+  const wait = () => frame.evaluate(() => { const { run } = window.__scamper; run.distance = run.quiz.at - 5.3; run.quiz.touched = false; });
+  await swipe(hand, size.width * 0.3, size.height * 0.85, [[100, 0]]);
+  await becomes(frame, { lane: 1 }, `${size.name}, a swipe at the gates`);
+  await wait();
+  const last = await frame.locator('.answer').last().boundingBox();
+  await swipe(hand, last.x + last.width / 2, last.y + last.height / 2, [[-100, 0]]);
+  await becomes(frame, { lane: 0 }, `${size.name}, a swipe across the answers`);
+  await wait();
   const press = label => frame.locator('.answer', { hasText: label }).click();
   const closer = () => frame.evaluate(() => { const { run } = window.__scamper; run.distance = Math.max(run.distance, run.quiz.at - 1); });
   await press('3');
@@ -316,7 +448,8 @@ try {
   await probe.close();
   if (!webgl) console.log(`${engine} has no WebGL 2 on this machine: Sprout Scamper was not played in it.`);
   else {
-    const jobs = [...SIZES.map(size => [`${size.name}: cards, buttons and swipes`, () => ownPage(size)]), ...SIZES.map(size => [`${size.name}: a question from gate to stars`, () => learning(size)]),
+    const jobs = [...SIZES.map(size => [`${size.name}: cards and swipes`, () => ownPage(size)]), ...SIZES.map(size => [`${size.name}: a question from gate to stars`, () => learning(size)]),
+      ...[SIZES[0], SIZES[2], SIZES[3]].map(size => [`${size.name}: swipes inside the app`, () => insideTheApp(size)]),
       ['keyboard and controller', keysAndController], ['Arcade play', arcade]];
     for (const [name, job] of jobs) { await job(); console.log(`${engine} ${name}`); }
     assert.deepEqual(errors, []);

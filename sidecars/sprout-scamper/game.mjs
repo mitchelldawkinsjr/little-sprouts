@@ -13,7 +13,7 @@
  */
 import { gameSound, sfx } from '../../lib/game-sound.mjs?v=audio2';
 import { buddyKind } from '../../lib/buddy3d.mjs?v=gear2';
-import { attachTouchControls, isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
+import { isTouchDevice } from '../../lib/touch-controls.mjs?v=touch3';
 import { makeBossBuilder } from '../../lib/boss-builder.mjs';
 import { BOSS_EMOJI, DEFAULT_BOSS, bossName, readBoss } from '../../lib/boss-design.mjs';
 import { localQuestion, normalizeQuestion } from '../roll/quiz.mjs?v=roll1';
@@ -22,6 +22,7 @@ import {
   recordRun, skipGates, slide, speedLevel, spotOf, statOf, steer, stepRun,
 } from './logic.mjs?v=2';
 import { CATCH_SECONDS } from './chaser.mjs?v=1';
+import { makeSwipes } from './swipe.mjs?v=1';
 import { GATE_COLORS, makeView } from './view.mjs?v=2';
 
 const $ = id => document.getElementById(id);
@@ -30,7 +31,7 @@ const embedded = window.parent !== window;
 const CHANNEL = 'sprouts-sidecar';
 const send = (type, more = {}) => { if (embedded) window.parent.postMessage({ source: CHANNEL, type, ...more }, location.origin); };
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const SAVE_KEY = 'sprout-scamper-v1';
+const SAVE_KEY = 'sprout-scamper-v1', SWIPED_KEY = 'sprout-scamper-swiped';
 
 let save;
 try { save = readSave(localStorage.getItem(SAVE_KEY)); } catch { save = readSave(null); }
@@ -46,26 +47,8 @@ let count = 0, afterCount = null, noticeFor = 0, sound = true;
 let touchDevice = isTouchDevice();
 let view = null;
 let newcomer = save.best.every(b => !b);
-
-/* ---------- touch buttons ---------- */
-const R = Math.round(Math.max(33, Math.min(56, innerWidth * 0.094, innerHeight * 0.13)));
-const spotFor = (side, i) => v => ({
-  x: side < 0 ? 14 + v.inset.left + R + i * (R * 2 + 10) : v.width - 14 - v.inset.right - R - i * (R * 2 + 10),
-  y: v.height - 16 - v.inset.bottom - R,
-});
-const PRESS = { left: () => goSide(-1), right: () => goSide(1), slide: goDown, jump: goUp };
-const touch = attachTouchControls({
-  move: false,
-  tint: '#ffd84d',
-  buttons: [
-    { id: 'left', label: '◀\uFE0E', radius: R, position: spotFor(-1, 0) },
-    { id: 'right', label: '▶\uFE0E', radius: R, position: spotFor(-1, 1) },
-    { id: 'slide', label: '▼', radius: R, position: spotFor(1, 1) },
-    { id: 'jump', label: '▲', radius: R, position: spotFor(1, 0) },
-  ],
-  ignore: '#menu, #paces, #hud, #question',
-  onFirstTouch() { touchDevice = true; paintHow(); },
-});
+// A player from when there were round buttons sees the swipe hints once too.
+try { newcomer ||= touchDevice && !localStorage.getItem(SWIPED_KEY); } catch { /* private mode */ }
 
 /* ---------- moves ---------- */
 const live = () => phase === 'run' && !run.over;
@@ -86,8 +69,9 @@ function goLane(lane) {
   if (run.body.lane !== from) sfx('swipe');
 }
 
+const MOVES = { left: () => goSide(-1), right: () => goSide(1), up: goUp, down: goDown };
 const KEYS = {
-  ArrowLeft: PRESS.left, KeyA: PRESS.left, ArrowRight: PRESS.right, KeyD: PRESS.right,
+  ArrowLeft: MOVES.left, KeyA: MOVES.left, ArrowRight: MOVES.right, KeyD: MOVES.right,
   ArrowUp: goUp, KeyW: goUp, Space: goUp, ArrowDown: goDown, KeyS: goDown,
 };
 addEventListener('keydown', e => {
@@ -106,38 +90,46 @@ addEventListener('keydown', e => {
   if (!e.repeat) act();
 });
 
-// Swipe anywhere on the garden. One finger can keep going: right, then up, without lifting.
-let finger = null;
-canvas.addEventListener('pointerdown', e => {
-  if (phase !== 'run' || finger || (e.pointerType === 'mouse' && e.button !== 0)) return;
-  if (e.pointerType === 'touch' && touch.layoutNow().some(b => Math.hypot(b.x - e.clientX, b.y - e.clientY) <= b.radius + 6)) return;
-  finger = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-  try { canvas.setPointerCapture(e.pointerId); } catch { /* a controller's pretend pointer */ }
-});
-canvas.addEventListener('pointermove', e => {
-  if (!finger || finger.id !== e.pointerId) return;
-  const dx = e.clientX - finger.x, dy = e.clientY - finger.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 26) return;
-  Object.assign(finger, { x: e.clientX, y: e.clientY, moved: true });
-  if (Math.abs(dx) > Math.abs(dy)) goSide(Math.sign(dx));
-  else if (dy < 0) goUp();
-  else goDown();
-});
-function lift(e) {
-  if (!finger || finger.id !== e.pointerId) return;
-  const { moved } = finger;
-  finger = null;
-  if (moved || e.type === 'pointercancel' || !live()) return;
+/* ---------- swipes ---------- */
+// Swipe anywhere: on the garden, over the numbers, or across the question. One swipe, one move.
+const swipes = makeSwipes();
+let swiped = false; // the last touch was a swipe across the question
+addEventListener('pointerdown', e => {
+  swiped = false;
+  if (e.pointerType === 'touch' && !touchDevice) { touchDevice = true; paintHow(); }
+  // A finger already down when the count says Go! can swipe right away.
+  if ((phase !== 'run' && phase !== 'count') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (e.target !== canvas && !e.target?.closest?.('#question')) return;
+  swipes.down(e.pointerId, e.clientX, e.clientY);
+  // The answers keep their own touch, so a tap on one is still a press.
+  if (e.target === canvas) try { canvas.setPointerCapture(e.pointerId); } catch { /* a controller's pretend pointer */ }
+}, true);
+addEventListener('pointermove', e => {
+  if (!swipes.has(e.pointerId)) return;
+  if (phase === 'count') { swipes.down(e.pointerId, e.clientX, e.clientY); return; }
+  // A slow device sends one move for several: go through each of them, so no turn is lost.
+  const all = e.getCoalescedEvents?.() ?? [];
+  for (const p of all.length ? all : [e]) MOVES[swipes.move(e.pointerId, p.clientX, p.clientY)]?.();
+}, true);
+addEventListener('pointerup', e => {
+  if (!swipes.has(e.pointerId)) return;
+  const { way, tap } = swipes.up(e.pointerId, e.clientX, e.clientY);
+  MOVES[way]?.();
+  swiped = !tap && e.target !== canvas;
+  if (!tap || e.target !== canvas || !live()) return;
   // A tap on a lane picks it while the gates are up. Any other tap is a hop.
   if (run.quiz?.stage === 'open') {
     const box = canvas.getBoundingClientRect();
     const near = LANES.map(lane => [lane, Math.abs(view.screenAt(lane * 2, 1, run.distance - run.quiz.at).x - (e.clientX - box.left))]).sort((a, b) => a[1] - b[1])[0];
     goLane(near[0]);
   } else goUp();
-}
-canvas.addEventListener('pointerup', lift);
-canvas.addEventListener('pointercancel', lift);
-function letGo() { finger = null; touch.reset(); }
+}, true);
+addEventListener('pointercancel', e => swipes.drop(e.pointerId), true);
+// A swipe that starts and ends on an answer is a swipe, not a press on that answer.
+$('question').addEventListener('click', e => {
+  if (e.detail && swiped) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+const letGo = () => swipes.clear();
 
 /* ---------- words on the screen ---------- */
 function write(id, value) { const el = $(id); if (el.textContent !== value) el.textContent = value; }
@@ -179,7 +171,7 @@ function paintHud() {
 }
 function paintHow() {
   $('how').textContent = touchDevice
-    ? 'Swipe left or right to change lanes, up to hop, down to slide. Or tap the round buttons.'
+    ? 'Swipe left or right to change lanes, up to hop, and down to slide. Swipe anywhere on the garden!'
     : '← → change lanes · ↑ or Space hop · ↓ slide · P pause. On a controller: stick or d-pad, A to hop, X to slide.';
 }
 function paintGoal() {
@@ -202,8 +194,8 @@ $('paces').querySelectorAll('button').forEach(b => b.addEventListener('click', (
 
 /* ---------- screens ---------- */
 function setPhase(next) {
+  if (!(phase === 'count' && next === 'run')) letGo();
   phase = next;
-  letGo();
   const playing = phase === 'run' || phase === 'count';
   $('menu').hidden = !['menu', 'build', 'pause', 'over', 'loading'].includes(phase);
   $('menu').querySelector('.card').hidden = phase === 'build';
@@ -215,9 +207,7 @@ function setPhase(next) {
   $('count').hidden = phase !== 'count';
   $('question').hidden = !playing || !shown;
   $('signs').hidden = !playing;
-  touch.setVisible(phase === 'run');
-  canvas.toggleAttribute('data-touch-ignore', phase !== 'run');
-  document.documentElement.style.touchAction = document.body.style.touchAction = phase === 'run' ? 'none' : 'auto';
+  document.documentElement.style.touchAction = document.body.style.touchAction = playing ? 'none' : 'auto';
   if (!playing) notice('', 0);
   placeBuddy();
 }
@@ -339,6 +329,7 @@ function over() {
   save = result.save;
   newcomer = false;
   store();
+  if (touchDevice) try { localStorage.setItem(SWIPED_KEY, '1'); } catch { /* private mode */ }
   hideQuestion();
   const grew = result.grew[0];
   $('eyebrow').textContent = `${PLACES[placeAt(run.distance)].toUpperCase()} · ${PACES[mode - 1].name.toUpperCase()}`;
@@ -527,13 +518,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.06, Math.max(0, (now - last) / 1000));
   last = now;
-  touch.update();
   if (phase === 'count') {
     count -= dt;
     write('count-digit', count > 0.6 ? String(Math.ceil((count - 0.6) / 0.6)) : 'Go!');
     if (count <= 0) { setPhase('run'); afterCount?.(); afterCount = null; }
   } else if (phase === 'run') {
-    for (const id of Object.keys(PRESS)) if (touch.tapped(id)) PRESS[id]();
     if (!run.over) {
       for (const e of stepRun(run, dt)) happened(e, now);
       if (run.quiz?.stage === 'soon') askNow(now);
